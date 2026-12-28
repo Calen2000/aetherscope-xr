@@ -1,0 +1,6 @@
+{
+  "name": "AetherScope XR",
+  "description": "An infinite 3D optical kaleidoscope built for Android and Android XR with WebXR spatial immersion, stereoscopic preview, motion sensors, and exportable Jetpack Compose for XR source code.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
