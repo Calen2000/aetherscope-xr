@@ -280,26 +280,9 @@ export default function App() {
 
   const updateConfig = useCallback(
     (patch: Partial<KaleidoscopeConfig>) => {
-      if (!entitlement.entitled) {
-        if (patch.palette && !isThemeEntitled(patch.palette, false)) {
-          showNotice('Pro theme — unlock full 12-theme suite ($20) or activate Preview Pass');
-          setLicenseOpen(true);
-          return;
-        }
-        if (patch.pattern && !isChamberEntitled(patch.pattern, false)) {
-          showNotice('Pro optical chamber — unlock all 12 chambers ($20) or activate Preview Pass');
-          setLicenseOpen(true);
-          return;
-        }
-        if (patch.symmetryMode && !isSymmetryEntitled(patch.symmetryMode, false)) {
-          showNotice('Pro mirror symmetry — unlock all 13 symmetries ($20) or activate Preview Pass');
-          setLicenseOpen(true);
-          return;
-        }
-      }
       setConfig((prev) => clampConfig({ ...prev, ...patch }));
     },
-    [entitlement.entitled, showNotice]
+    []
   );
 
   const handleSavePreset = useCallback(
@@ -1112,21 +1095,6 @@ export default function App() {
             >
               <Bookmark className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
               <span className="hidden lg:inline">Presets</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setLicenseOpen(true)}
-              aria-label={entitlement.entitled ? 'AetherScope Pro license active' : 'Unlock AetherScope Pro'}
-              title={entitlement.entitled ? 'Pro License Active' : 'Demo Preview — Unlock Full Pro ($20)'}
-              className={`inline-flex items-center justify-center gap-1.5 h-8 sm:h-auto px-2.5 py-1.5 sm:py-2 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 shadow-sm ${
-                entitlement.entitled
-                  ? 'bg-[#0c1a14]/92 border-emerald-400/50 text-emerald-200'
-                  : 'bg-[#1a1308]/92 border-amber-400/55 text-amber-200 hover:border-amber-300'
-              }`}
-            >
-              <Crown className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden xl:inline">{entitlement.entitled ? 'Pro' : 'Unlock $20'}</span>
             </button>
 
             <button

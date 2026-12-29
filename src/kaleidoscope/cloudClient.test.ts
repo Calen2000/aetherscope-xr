@@ -21,21 +21,21 @@ test('license key normalization and validation enforces AETHER-XXXX-XXXX-XXXX fo
   assert.equal(isValidLicenseKeyFormat('AETHER-123-4567-8901'), false);
 });
 
-test('entitlement helpers gate advanced themes/chambers/symmetries in Demo mode and unlock all in Pro', () => {
+test('all themes, chambers, and symmetries are unlocked by default with no paywall gating', () => {
   assert.equal(DEMO_FREE_THEMES.size, 4);
   assert.equal(DEMO_FREE_CHAMBERS.size, 4);
   assert.equal(DEMO_FREE_SYMMETRIES.size, 4);
 
   assert.equal(isThemeEntitled('banff', false), true);
-  assert.equal(isThemeEntitled('cyberpunk', false), false);
+  assert.equal(isThemeEntitled('cyberpunk', false), true);
   assert.equal(isThemeEntitled('cyberpunk', true), true);
 
   assert.equal(isChamberEntitled('vortex', false), true);
-  assert.equal(isChamberEntitled('millefiori', false), false);
+  assert.equal(isChamberEntitled('millefiori', false), true);
   assert.equal(isChamberEntitled('millefiori', true), true);
 
   assert.equal(isSymmetryEntitled('radial-8', false), true);
-  assert.equal(isSymmetryEntitled('polyhedral-3d', false), false);
+  assert.equal(isSymmetryEntitled('polyhedral-3d', false), true);
   assert.equal(isSymmetryEntitled('polyhedral-3d', true), true);
 });
 

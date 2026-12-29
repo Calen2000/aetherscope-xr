@@ -39,7 +39,7 @@ export const PresetStudioModal: React.FC<PresetStudioModalProps> = ({
 
   if (!open) return null;
 
-  const atFreeLimit = !entitled && presets.length >= DEMO_MAX_SAVED_PRESETS;
+  const atFreeLimit = false;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -126,7 +126,7 @@ export const PresetStudioModal: React.FC<PresetStudioModalProps> = ({
               className="h-10 px-4 rounded-xl bg-amber-400/90 hover:bg-amber-300 text-black font-semibold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 disabled:opacity-60"
             >
               <BookmarkPlus className="w-4 h-4" />
-              {atFreeLimit ? 'Unlock Unlimited ($20)' : saving ? 'Saving...' : 'Save Current'}
+              {saving ? 'Saving...' : 'Save Current'}
             </button>
           </form>
 
@@ -148,21 +148,6 @@ export const PresetStudioModal: React.FC<PresetStudioModalProps> = ({
               Load Code
             </button>
           </form>
-
-          {!entitled && (
-            <div className="flex items-center justify-between text-[11px] text-amber-200/85 bg-amber-500/10 border border-amber-400/25 rounded-lg px-3 py-1.5">
-              <span>
-                Demo mode saves up to {DEMO_MAX_SAVED_PRESETS} local presets. Pro unlocks unlimited Neon cloud sync.
-              </span>
-              <button
-                type="button"
-                onClick={onOpenLicense}
-                className="underline font-semibold hover:text-amber-100 ml-2 shrink-0 cursor-pointer"
-              >
-                Upgrade
-              </button>
-            </div>
-          )}
         </div>
 
         {/* Saved preset list */}

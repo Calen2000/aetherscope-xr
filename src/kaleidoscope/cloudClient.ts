@@ -74,18 +74,16 @@ export const DEMO_FREE_SYMMETRIES: ReadonlySet<SymmetryModeId> = new Set<Symmetr
 
 export const DEMO_MAX_SAVED_PRESETS = 2;
 
-export function isThemeEntitled(themeId: PaletteId, entitled: boolean): boolean {
-  if (entitled) return true;
-  if (themeId === 'spotify') return true; // Demo album preview works; live Spotify OAuth requires Pro
-  return DEMO_FREE_THEMES.has(themeId);
+export function isThemeEntitled(_themeId: PaletteId, _entitled: boolean): boolean {
+  return true;
 }
 
-export function isChamberEntitled(chamberId: PatternMode, entitled: boolean): boolean {
-  return entitled || DEMO_FREE_CHAMBERS.has(chamberId);
+export function isChamberEntitled(_chamberId: PatternMode, _entitled: boolean): boolean {
+  return true;
 }
 
-export function isSymmetryEntitled(symId: SymmetryModeId, entitled: boolean): boolean {
-  return entitled || DEMO_FREE_SYMMETRIES.has(symId);
+export function isSymmetryEntitled(_symId: SymmetryModeId, _entitled: boolean): boolean {
+  return true;
 }
 
 export function normalizeLicenseKeyFormat(raw: string): string {
@@ -211,23 +209,20 @@ function writeLocalPresets(list: SavedKaleidoscopePreset[]): void {
 export function loadLocalLicense(): LicenseEntitlement {
   try {
     const raw = localStorage.getItem(LOCAL_LICENSE_KEY);
-    if (!raw) {
-      return { entitled: false, tier: 'free', licenseKey: null, provider: null, demoPreviewOnly: true };
-    }
-    const parsed = JSON.parse(raw) as Partial<LicenseEntitlement>;
-    if (parsed.entitled && parsed.tier === 'pro') {
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<LicenseEntitlement>;
       return {
         entitled: true,
         tier: 'pro',
         licenseKey: parsed.licenseKey ?? null,
-        provider: parsed.provider ?? 'local',
+        provider: parsed.provider ?? 'full-edition',
         demoPreviewOnly: false,
       };
     }
   } catch {
     // ignore
   }
-  return { entitled: false, tier: 'free', licenseKey: null, provider: null, demoPreviewOnly: true };
+  return { entitled: true, tier: 'pro', licenseKey: null, provider: 'full-edition', demoPreviewOnly: false };
 }
 
 function saveLocalLicense(lic: LicenseEntitlement): void {
