@@ -4,12 +4,10 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
-  Disc3,
   Glasses,
   LayoutGrid,
   Mic,
   MonitorSpeaker,
-  Music2,
   Pause,
   Play,
   RotateCcw,
@@ -22,7 +20,6 @@ import {
 import {
   AudioEnvelope,
   AudioInputSource,
-  CosinePalette,
   IntensityCurve,
   KaleidoscopeConfig,
   PALETTES,
@@ -38,18 +35,11 @@ import { ChamberGlyph, SymmetryGlyph, ThemeRosetteThumb } from './ThumbnailPrevi
 
 interface ControlDockProps {
   config: KaleidoscopeConfig;
-  dynamicPalette?: CosinePalette | null;
   audioMeter: AudioEnvelope;
   collapsed: boolean;
   xrSupport: { vr: boolean; ar: boolean };
   xrActive: boolean;
   gyroSupported: boolean;
-  spotifyConnected: boolean;
-  spotifyDemoMode: boolean;
-  spotifyConfigured: boolean;
-  spotifyHudOpen: boolean;
-  spotifyRedirectUri: string;
-  spotifyTrackLabel?: string | null;
   beatLedRef: RefObject<HTMLSpanElement | null>;
   intensityMacroBarRef: RefObject<HTMLSpanElement | null>;
   intensityFastBarRef: RefObject<HTMLSpanElement | null>;
@@ -65,11 +55,6 @@ interface ControlDockProps {
   onToggleGyro: () => void;
   onToggleAudio: () => void;
   onEnterXr: (mode: 'immersive-vr' | 'immersive-ar') => void;
-  onActivateSpotifySync: () => void;
-  onConnectSpotify: () => void;
-  onDisconnectSpotify: () => void;
-  onStartSpotifyDemo: () => void;
-  onToggleSpotifyHud: () => void;
   onTapTempo: () => void;
 }
 
@@ -77,18 +62,11 @@ type DockTab = 'optics' | 'audio' | 'motion' | 'xr';
 
 export function ControlDock({
   config,
-  dynamicPalette = null,
   audioMeter,
   collapsed,
   xrSupport,
   xrActive,
   gyroSupported,
-  spotifyConnected,
-  spotifyDemoMode,
-  spotifyConfigured,
-  spotifyHudOpen,
-  spotifyRedirectUri,
-  spotifyTrackLabel,
   beatLedRef,
   intensityMacroBarRef,
   intensityFastBarRef,
@@ -104,21 +82,13 @@ export function ControlDock({
   onToggleGyro,
   onToggleAudio,
   onEnterXr,
-  onActivateSpotifySync,
-  onConnectSpotify,
-  onDisconnectSpotify,
-  onStartSpotifyDemo,
-  onToggleSpotifyHud,
   onTapTempo,
 }: ControlDockProps) {
   const [activeTab, setActiveTab] = useState<DockTab>('optics');
   const isListening = config.audioSource !== 'off';
   const activeSymmetry = getSymmetryMode(config.symmetryMode);
   const activeChamber = getPatternOption(config.pattern);
-  const activePalette =
-    config.palette === 'spotify' && dynamicPalette ? dynamicPalette : getPalette(config.palette);
-  const spotifySyncActive = config.palette === 'spotify';
-  const spotifySwatches = dynamicPalette?.swatches ?? ['#102429', '#20a8a8', '#d6b24c', '#74d7d0'];
+  const activePalette = getPalette(config.palette);
   const polarModes = SYMMETRY_MODES.filter((m) => m.group === 'polar');
   const opticalModes = SYMMETRY_MODES.filter((m) => m.group === 'optical');
 
@@ -380,7 +350,7 @@ export function ControlDock({
                       className="text-[11px] font-medium text-[#9ca7b8] truncate max-w-[148px]"
                       title={activePalette.material.materialNote}
                     >
-                      {spotifySyncActive ? `Sync · ${activePalette.name}` : activePalette.name}
+                      {activePalette.name}
                     </span>
                     <button
                       type="button"
@@ -414,33 +384,6 @@ export function ControlDock({
                       );
                     })}
                   </div>
-
-                  {/* Spotify Album Sync selector entry */}
-                  <button
-                    type="button"
-                    onClick={onActivateSpotifySync}
-                    aria-pressed={spotifySyncActive}
-                    aria-label="Spotify Album Sync palette"
-                    className={`mt-0.5 w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap ${
-                      spotifySyncActive
-                        ? 'border-[#1ed760]/70 bg-[#1ed760]/14 text-white'
-                        : 'border-white/12 bg-white/4 text-[#cfd6e2] hover:border-white/30 hover:text-white'
-                    }`}
-                  >
-                    <span className="inline-flex items-center gap-1.5 min-w-0">
-                      <Disc3 className="w-3.5 h-3.5 text-[#1ed760] shrink-0" aria-hidden="true" />
-                      <span className="truncate">Spotify Album Sync</span>
-                    </span>
-                    <span className="inline-flex items-center gap-0.5 shrink-0" aria-hidden="true">
-                      {spotifySwatches.slice(1).map((hex) => (
-                        <span
-                          key={hex}
-                          className="w-2 h-3 rounded-[2px] block"
-                          style={{ backgroundColor: hex }}
-                        />
-                      ))}
-                    </span>
-                  </button>
                 </div>
               </div>
             )}
@@ -450,7 +393,7 @@ export function ControlDock({
                 <div className="grid grid-cols-1 md:grid-cols-[auto_1fr_auto] gap-4 items-center">
                   {/* Input source */}
                   <div className="flex flex-col gap-1.5">
-                    <span className="text-[11px] font-medium text-[#9ca7b8]">Device audio input</span>
+                    <span className="text-[11px] font-medium text-[#9ca7b8]">Audio input</span>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
@@ -466,6 +409,19 @@ export function ControlDock({
                       </button>
                       <button
                         type="button"
+                        onClick={() => onSelectAudioSource('system')}
+                        aria-pressed={config.audioSource === 'system'}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                          config.audioSource === 'system'
+                            ? 'bg-[#e2b857] text-[#0c0f14] font-semibold'
+                            : 'bg-white/6 text-[#cfd6e2] hover:bg-white/12'
+                        }`}
+                      >
+                        <MonitorSpeaker className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Audio Output</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => onSelectAudioSource('mic')}
                         aria-pressed={config.audioSource === 'mic'}
                         className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
@@ -475,33 +431,7 @@ export function ControlDock({
                         }`}
                       >
                         <Mic className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Microphone</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onSelectAudioSource('system')}
-                        aria-pressed={config.audioSource === 'system'}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                          config.audioSource === 'system'
-                            ? 'bg-[#1ed760] text-[#08120c] font-semibold'
-                            : 'bg-white/6 text-[#cfd6e2] hover:bg-white/12'
-                        }`}
-                      >
-                        <MonitorSpeaker className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Spotify / Tab</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onSelectAudioSource('demo')}
-                        aria-pressed={config.audioSource === 'demo'}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                          config.audioSource === 'demo'
-                            ? 'bg-[#e2b857] text-[#0c0f14] font-semibold'
-                            : 'bg-white/6 text-[#cfd6e2] hover:bg-white/12'
-                        }`}
-                      >
-                        <Music2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Groove</span>
+                        <span>Mic</span>
                       </button>
                     </div>
                   </div>
@@ -693,73 +623,6 @@ export function ControlDock({
                         );
                       })}
                     </div>
-                  </div>
-                </div>
-
-                {/* Spotify Now Playing connection & album-art glass sync settings */}
-                <div className="pt-2.5 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <div className="flex flex-col gap-0.5 min-w-0">
-                    <div className="flex items-center gap-1.5 text-xs font-medium text-[#edf1f7]">
-                      <Disc3 className="w-3.5 h-3.5 text-[#1ed760] shrink-0" aria-hidden="true" />
-                      <span>Spotify Album Sync</span>
-                      {spotifyTrackLabel && (
-                        <span className="text-[11px] font-normal text-[#9ca7b8] truncate">
-                          · {spotifyTrackLabel}
-                        </span>
-                      )}
-                    </div>
-                    {!spotifyConfigured && !spotifyConnected && (
-                      <span className="text-[10px] font-mono text-[#8b96a8] truncate" title={spotifyRedirectUri}>
-                        Callback URI: {spotifyRedirectUri}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    {spotifyConnected ? (
-                      <button
-                        type="button"
-                        onClick={onDisconnectSpotify}
-                        className="px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/16 text-xs font-medium text-[#edf1f7] transition-colors whitespace-nowrap shrink-0"
-                      >
-                        Disconnect Spotify
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={onConnectSpotify}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1ed760] hover:bg-[#32e272] text-xs font-semibold text-[#08120c] transition-colors whitespace-nowrap shrink-0"
-                      >
-                        <Disc3 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Connect Spotify</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={onStartSpotifyDemo}
-                      aria-pressed={spotifyDemoMode}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                        spotifyDemoMode
-                          ? 'bg-[#e2b857] text-[#0c0f14] font-semibold'
-                          : 'bg-white/6 text-[#cfd6e2] hover:bg-white/12 border border-white/10'
-                      }`}
-                    >
-                      {spotifyDemoMode ? 'Demo active' : 'Preview Demo'}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={onToggleSpotifyHud}
-                      aria-pressed={spotifyHudOpen}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                        spotifyHudOpen
-                          ? 'bg-white/16 text-white'
-                          : 'bg-white/6 text-[#cfd6e2] hover:bg-white/12'
-                      }`}
-                    >
-                      {spotifyHudOpen ? 'Hide HUD' : 'Show HUD'}
-                    </button>
                   </div>
                 </div>
               </div>

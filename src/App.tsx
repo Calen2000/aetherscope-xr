@@ -1,57 +1,26 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, Bookmark, Camera, Code2, Crown, Disc3, Eye, EyeOff, Glasses, Mic, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Activity, Bookmark, Camera, Code2, Eye, EyeOff, Glasses, MonitorSpeaker, ShieldCheck } from 'lucide-react';
 import { KaleidoscopeCanvas, KaleidoscopeCanvasHandle } from './components/KaleidoscopeCanvas';
 import { ControlDock } from './components/ControlDock';
 import { AndroidXrSourceModal } from './components/AndroidXrSourceModal';
 import { InspirationBoardModal } from './components/InspirationBoardModal';
-import { SpotifyHud } from './components/SpotifyHud';
 import { ComfortDrawer } from './components/ComfortDrawer';
 import { OnboardingOverlay } from './components/OnboardingOverlay';
 import { PresetStudioModal } from './components/PresetStudioModal';
-import { LicenseModal } from './components/LicenseModal';
 import { LiveEqRing, LiveEqRingHandle } from './components/LiveEqRing';
 import { OpticalSplashScreen } from './components/OpticalSplashScreen';
 import { EqTelemetryMeta } from './kaleidoscope/workletProtocol';
 import {
-  DEMO_YOUTUBE_MUSIC_TRACKS,
-  MusicProviderId,
-} from './kaleidoscope/youtubeMusicClient';
-import {
-  LicenseEntitlement,
   SavedKaleidoscopePreset,
-  activateLicenseKey,
-  clearLocalLicense,
   deletePreset,
   fetchCloudSettings,
-  fetchLicenseStatus,
   fetchSharedPreset,
-  isChamberEntitled,
-  isSymmetryEntitled,
-  isThemeEntitled,
   listPresets,
-  loadLocalLicense,
   pushCloudSettings,
   savePreset,
 } from './kaleidoscope/cloudClient';
 import { OpticalAudioEngine } from './kaleidoscope/audio';
 import { DeviceAudioListener } from './kaleidoscope/audioInput';
-import {
-  ExtractedGlassPalette,
-  extractPaletteFromImageUrl,
-  extractedToCosinePalette,
-} from './kaleidoscope/albumPaletteExtractor';
-import {
-  DEMO_SPOTIFY_TRACKS,
-  SpotifyPlaybackAction,
-  SpotifyTrackInfo,
-  clearSpotifySession,
-  controlSpotifyPlayback,
-  createSpotifyAuthorizeUrl,
-  exchangeSpotifyCode,
-  fetchCurrentlyPlaying,
-  getSpotifyRedirectUri,
-  isSpotifyConfigured,
-} from './kaleidoscope/spotifyClient';
 import {
   AudioEnvelope,
   AudioInputSource,
@@ -102,9 +71,8 @@ export default function App() {
   const [sourceOpen, setSourceOpen] = useState(false);
   const [boardOpen, setBoardOpen] = useState(false);
   const [presetsOpen, setPresetsOpen] = useState(false);
-  const [licenseOpen, setLicenseOpen] = useState(false);
+  const [eqRingOpen, setEqRingOpen] = useState(false);
   const [savedPresets, setSavedPresets] = useState<SavedKaleidoscopePreset[]>([]);
-  const [entitlement, setEntitlement] = useState<LicenseEntitlement>(loadLocalLicense);
   const [scatterToken, setScatterToken] = useState(0);
   const [xrSupport, setXrSupport] = useState({ vr: false, ar: false });
   const [xrActive, setXrActive] = useState(false);
@@ -113,54 +81,18 @@ export default function App() {
   const [webglContextLost, setWebglContextLost] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Spotify / YouTube Music Now Playing & Album Palette Sync state
-  const [spotifyHudOpen, setSpotifyHudOpen] = useState(false);
-  const [eqRingOpen, setEqRingOpen] = useState(false);
-  const [musicProvider, setMusicProvider] = useState<MusicProviderId>('spotify');
-  const [spotifyConnected, setSpotifyConnected] = useState(false);
-  const [spotifyDemoMode, setSpotifyDemoMode] = useState(false);
-  const [demoTrackIndex, setDemoTrackIndex] = useState(0);
-  const [demoPlaying, setDemoPlaying] = useState(true);
-  const [liveTrack, setLiveTrack] = useState<SpotifyTrackInfo | null>(null);
-  const [extractedPalette, setExtractedPalette] = useState<ExtractedGlassPalette | null>(null);
-  const [dynamicCosinePalette, setDynamicCosinePalette] = useState<CosinePalette | null>(null);
-  const [premiumRequired, setPremiumRequired] = useState(false);
-
   const canvasHandleRef = useRef<KaleidoscopeCanvasHandle | null>(null);
   const liveEqRingRef = useRef<LiveEqRingHandle | null>(null);
   const audioRef = useRef<OpticalAudioEngine | null>(null);
   const audioListenerRef = useRef<DeviceAudioListener>(new DeviceAudioListener());
   const noticeTimerRef = useRef<number>(0);
-  const oauthPopupRef = useRef<Window | null>(null);
-  const oauthStateRef = useRef<string | null>(null);
-  const rateLimitUntilRef = useRef<number>(0);
-  const extractedUrlRef = useRef<string>('');
+  const cloudSyncTimerRef = useRef<number>(0);
   const dockBeatLedRef = useRef<HTMLSpanElement | null>(null);
-  const hudBeatLedRef = useRef<HTMLSpanElement | null>(null);
   const dockIntensityMacroRef = useRef<HTMLSpanElement | null>(null);
   const dockIntensityFastRef = useRef<HTMLSpanElement | null>(null);
-  const hudIntensityMacroRef = useRef<HTMLSpanElement | null>(null);
-  const hudIntensityFastRef = useRef<HTMLSpanElement | null>(null);
-  const hudBoomBarRef = useRef<HTMLSpanElement | null>(null);
-  const hudUhBarRef = useRef<HTMLSpanElement | null>(null);
-  const hudTizzBarRef = useRef<HTMLSpanElement | null>(null);
   const dockBoomBarRef = useRef<HTMLDivElement | null>(null);
   const dockUhBarRef = useRef<HTMLDivElement | null>(null);
   const dockTizzBarRef = useRef<HTMLDivElement | null>(null);
-  const lastTrackIdRef = useRef<string | null>(null);
-  const cloudSyncTimerRef = useRef<number>(0);
-
-  const spotifyConfigured = isSpotifyConfigured();
-  const spotifyRedirectUri = getSpotifyRedirectUri();
-
-  const activeSpotifyTrack: SpotifyTrackInfo | null = useMemo(() => {
-    if (spotifyDemoMode) {
-      const bank = musicProvider === 'youtube-music' ? DEMO_YOUTUBE_MUSIC_TRACKS : DEMO_SPOTIFY_TRACKS;
-      const base = bank[demoTrackIndex % bank.length] ?? bank[0];
-      return { ...base, isPlaying: demoPlaying };
-    }
-    return liveTrack;
-  }, [demoPlaying, demoTrackIndex, liveTrack, musicProvider, spotifyDemoMode]);
 
   const showNotice = useCallback((message: string) => {
     setNotice(message);
@@ -168,17 +100,15 @@ export default function App() {
     noticeTimerRef.current = window.setTimeout(() => setNotice(null), 2800);
   }, []);
 
-  // Hydrate Neon license entitlement, saved presets, cloud settings, and ?preset= share links on boot
+  // Hydrate saved presets, cloud settings, and ?preset= share links on boot
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const [lic, presets, cloudSettings] = await Promise.all([
-        fetchLicenseStatus(),
+      const [presets, cloudSettings] = await Promise.all([
         listPresets(),
         fetchCloudSettings(),
       ]);
       if (cancelled) return;
-      setEntitlement(lic);
       setSavedPresets(presets);
       if (cloudSettings) {
         setConfig((prev) =>
@@ -195,7 +125,6 @@ export default function App() {
         );
       }
 
-      // Check for ?preset=<CODE> shared kaleidoscope link
       const params = new URLSearchParams(window.location.search);
       const sharedCode = params.get('preset');
       const offlineData = params.get('pdat');
@@ -213,10 +142,6 @@ export default function App() {
               intensityCurve: shared.intensityCurve,
             })
           );
-          if (shared.customAlbumPalette) {
-            setExtractedPalette(shared.customAlbumPalette);
-            setDynamicCosinePalette(extractedToCosinePalette(shared.customAlbumPalette));
-          }
           setScatterToken((n) => n + 1);
           showNotice(`Loaded shared kaleidoscope "${shared.name}" (${shared.shareCode})`);
         }
@@ -227,7 +152,7 @@ export default function App() {
     };
   }, [showNotice]);
 
-  // Persist user preferences locally and debounce sync to Neon cloud
+  // Persist user preferences locally and debounce sync to Neon cloud (if connected)
   useEffect(() => {
     try {
       const { audioEnabled: _a, audioSource: _s, gyroEnabled: _g, ...persistable } = config;
@@ -274,24 +199,20 @@ export default function App() {
       window.clearTimeout(cloudSyncTimerRef.current);
       audioRef.current?.dispose();
       listener.stop();
-      clearSpotifySession();
     };
   }, []);
 
-  const updateConfig = useCallback(
-    (patch: Partial<KaleidoscopeConfig>) => {
-      setConfig((prev) => clampConfig({ ...prev, ...patch }));
-    },
-    []
-  );
+  const updateConfig = useCallback((patch: Partial<KaleidoscopeConfig>) => {
+    setConfig((prev) => clampConfig({ ...prev, ...patch }));
+  }, []);
 
   const handleSavePreset = useCallback(
     async (name: string) => {
-      const created = await savePreset(name, config, extractedPalette);
+      const created = await savePreset(name, config);
       setSavedPresets((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
       showNotice(`Saved "${created.name}" · Code ${created.shareCode}`);
     },
-    [config, extractedPalette, showNotice]
+    [config, showNotice]
   );
 
   const handleLoadPreset = useCallback(
@@ -307,10 +228,6 @@ export default function App() {
           intensityCurve: preset.intensityCurve,
         })
       );
-      if (preset.customAlbumPalette) {
-        setExtractedPalette(preset.customAlbumPalette);
-        setDynamicCosinePalette(extractedToCosinePalette(preset.customAlbumPalette));
-      }
       setScatterToken((n) => n + 1);
       audioRef.current?.triggerScatterChime();
       canvasHandleRef.current?.triggerHaptic('glassClink');
@@ -341,24 +258,6 @@ export default function App() {
     [handleLoadPreset, showNotice]
   );
 
-  const handleActivateLicense = useCallback(
-    async (rawKey: string) => {
-      const res = await activateLicenseKey(rawKey);
-      if (res.ok && res.entitlement) {
-        setEntitlement(res.entitlement);
-        showNotice('AetherScope XR Pro unlocked — all themes, chambers & cloud sync active');
-        return { ok: true };
-      }
-      return { ok: false, error: res.error };
-    },
-    [showNotice]
-  );
-
-  const handleResetToDemo = useCallback(() => {
-    setEntitlement(clearLocalLicense());
-    showNotice('Switched to Demo Preview mode');
-  }, [showNotice]);
-
   const handleTwist = useCallback(() => {
     setConfig((prev) => {
       const seed = nextSeed(prev.seed);
@@ -367,20 +266,6 @@ export default function App() {
     setScatterToken((n) => n + 1);
     audioRef.current?.triggerScatterChime();
   }, []);
-
-  // Gently scatter/tumble the glass chamber and update demo groove whenever the Spotify track changes
-  useEffect(() => {
-    const nextId = activeSpotifyTrack?.id ?? null;
-    if (nextId && audioListenerRef.current.getSource() === 'demo') {
-      audioListenerRef.current.setDemoTrack(nextId);
-    }
-    if (nextId && lastTrackIdRef.current && lastTrackIdRef.current !== nextId) {
-      handleTwist();
-    }
-    if (nextId) {
-      lastTrackIdRef.current = nextId;
-    }
-  }, [activeSpotifyTrack?.id, handleTwist]);
 
   const handleSelectBoardTheme = useCallback(
     (theme: CosinePalette) => {
@@ -405,36 +290,30 @@ export default function App() {
         listener.stop();
         setAudioMeter(ZERO_AUDIO_ENVELOPE);
         updateConfig({ audioSource: 'off' });
-        showNotice('Audio visualizer paused');
+        showNotice('Audio sync paused');
         return;
       }
 
-      const result = await listener.start(
-        nextSource,
-        () => {
-          setAudioMeter(ZERO_AUDIO_ENVELOPE);
-          updateConfig({ audioSource: 'off' });
-          showNotice('Device audio stream ended');
-        },
-        { demoTrackId: activeSpotifyTrack?.id }
-      );
+      const result = await listener.start(nextSource, () => {
+        setAudioMeter(ZERO_AUDIO_ENVELOPE);
+        updateConfig({ audioSource: 'off' });
+        showNotice('Audio stream ended');
+      });
 
       if (result.ok) {
         updateConfig({ audioSource: result.source });
         showNotice(
-          result.source === 'mic'
-            ? 'Listening to device microphone'
-            : result.source === 'demo'
-              ? 'Demo groove active — synced to BOOM · UH · TIZZ'
-              : 'Listening to Spotify / system audio'
+          result.source === 'system'
+            ? 'Listening to audio output (375 Hz 6-band EQ)'
+            : 'Listening to microphone'
         );
       } else {
         setAudioMeter(ZERO_AUDIO_ENVELOPE);
         updateConfig({ audioSource: 'off' });
-        showNotice(result.errorMessage ?? 'Could not access device audio');
+        showNotice(result.errorMessage ?? 'Could not access audio output');
       }
     },
-    [activeSpotifyTrack?.id, showNotice, updateConfig]
+    [showNotice, updateConfig]
   );
 
   const handleToggleAudio = useCallback(() => {
@@ -508,288 +387,16 @@ export default function App() {
     [showNotice, updateConfig]
   );
 
-  // Extract 5 luminous stained-glass slots whenever the active album cover URL changes
-  useEffect(() => {
-    const artUrl = activeSpotifyTrack?.albumArtUrl;
-    const trackTitle = activeSpotifyTrack?.title;
-    if (!artUrl || artUrl === extractedUrlRef.current) return;
-
-    let cancelled = false;
-    extractedUrlRef.current = artUrl;
-
-    extractPaletteFromImageUrl(artUrl)
-      .then((extracted) => {
-        if (cancelled) return;
-        setExtractedPalette(extracted);
-        setDynamicCosinePalette(extractedToCosinePalette(extracted, trackTitle ?? 'Spotify Album Sync'));
-      })
-      .catch(() => {
-        if (!cancelled) {
-          extractedUrlRef.current = '';
-          showNotice('Album cover blocked CORS extraction — retaining glass palette');
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [activeSpotifyTrack?.albumArtUrl, activeSpotifyTrack?.title, showNotice]);
-
-  // Handle standalone OAuth redirect fallback if opened outside popup window
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get('spotify_code');
-    const state = params.get('spotify_state');
-    const err = params.get('spotify_error');
-    if (!code && !err) return;
-
-    window.history.replaceState({}, '', window.location.pathname);
-
-    if (err) {
-      showNotice(`Spotify sign-in canceled: ${err}`);
-      return;
-    }
-
-    if (code && state) {
-      void exchangeSpotifyCode(code, state).then((res) => {
-        if (res.ok) {
-          setSpotifyConnected(true);
-          setSpotifyDemoMode(false);
-          setPremiumRequired(false);
-          setSpotifyHudOpen(true);
-          updateConfig({ palette: 'spotify' });
-          showNotice('Spotify connected — syncing album glass');
-        } else {
-          showNotice(res.error ?? 'Spotify sign-in failed');
-        }
-      });
-    }
-  }, [showNotice, updateConfig]);
-
-  // Listen for PKCE authorization result from popup callback
-  useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      if (event.origin !== window.location.origin) return;
-      if (oauthPopupRef.current && event.source !== oauthPopupRef.current) return;
-
-      const data = event.data as {
-        type?: string;
-        code?: string;
-        state?: string;
-        error?: string;
-      } | null;
-      if (!data || !data.type) return;
-
-      if (data.type === 'OAUTH_AUTH_ERROR') {
-        oauthPopupRef.current?.close();
-        oauthPopupRef.current = null;
-        oauthStateRef.current = null;
-        showNotice(`Spotify authorization error: ${data.error ?? 'denied'}`);
-        return;
-      }
-
-      if (data.type === 'OAUTH_PKCE_CODE' && data.code && data.state) {
-        if (oauthStateRef.current && data.state !== oauthStateRef.current) {
-          showNotice('Spotify OAuth state mismatch');
-          return;
-        }
-        oauthPopupRef.current?.close();
-        oauthPopupRef.current = null;
-        oauthStateRef.current = null;
-
-        void exchangeSpotifyCode(data.code, data.state).then((res) => {
-          if (res.ok) {
-            setSpotifyConnected(true);
-            setSpotifyDemoMode(false);
-            setPremiumRequired(false);
-            setSpotifyHudOpen(true);
-            updateConfig({ palette: 'spotify' });
-            showNotice('Spotify connected — syncing album glass');
-          } else {
-            showNotice(res.error ?? 'Spotify token exchange failed');
-          }
-        });
-      }
-    };
-
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, [showNotice, updateConfig]);
-
-  // Poll /v1/me/player/currently-playing every 4s, pausing cleanly when tab is hidden
-  const pollSpotifyOnce = useCallback(async () => {
-    if (document.hidden) return;
-    if (Date.now() < rateLimitUntilRef.current) return;
-
-    const result = await fetchCurrentlyPlaying();
-    if (result.status === 'rate-limited') {
-      rateLimitUntilRef.current = Date.now() + (result.retryAfterSec ?? 6) * 1000;
-      return;
-    }
-    if (result.status === 'unauthorized') {
-      setSpotifyConnected(false);
-      setLiveTrack(null);
-      showNotice(result.message ?? 'Spotify session expired');
-      return;
-    }
-    if (result.status === 'idle') {
-      setLiveTrack(null);
-      return;
-    }
-    if (result.track) {
-      setLiveTrack(result.track);
-    }
-  }, [showNotice]);
-
-  useEffect(() => {
-    if (!spotifyConnected || spotifyDemoMode) return;
-
-    let timerId = 0;
-    const schedule = () => {
-      window.clearInterval(timerId);
-      if (!document.hidden) {
-        void pollSpotifyOnce();
-        timerId = window.setInterval(() => {
-          void pollSpotifyOnce();
-        }, 4000);
-      }
-    };
-
-    const onVisibility = () => {
-      if (document.hidden) {
-        window.clearInterval(timerId);
-      } else {
-        schedule();
-      }
-    };
-
-    schedule();
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      window.clearInterval(timerId);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [pollSpotifyOnce, spotifyConnected, spotifyDemoMode]);
-
-  const handleStartSpotifyDemo = useCallback(() => {
-    setSpotifyDemoMode(true);
-    setDemoPlaying(true);
-    setSpotifyHudOpen(true);
-    extractedUrlRef.current = '';
-    updateConfig({ palette: 'spotify' });
-    showNotice('Demo Album Sync active — melting album glass');
-  }, [showNotice, updateConfig]);
-
-  const handleActivateSpotifySync = useCallback(() => {
-    setSpotifyHudOpen(true);
-    if (!spotifyConnected && !spotifyDemoMode) {
-      setSpotifyDemoMode(true);
-      setDemoPlaying(true);
-      extractedUrlRef.current = '';
-      showNotice('Spotify Album Sync (Demo preview) active');
-    } else {
-      showNotice('Spotify Album Sync glass applied');
-    }
-    updateConfig({ palette: 'spotify' });
-  }, [showNotice, spotifyConnected, spotifyDemoMode, updateConfig]);
-
-  const handleConnectSpotify = useCallback(async () => {
-    if (!isSpotifyConfigured()) {
-      setSpotifyHudOpen(true);
-      if (!spotifyDemoMode && !spotifyConnected) {
-        setSpotifyDemoMode(true);
-        setDemoPlaying(true);
-        updateConfig({ palette: 'spotify' });
-      }
-      showNotice('Set VITE_SPOTIFY_CLIENT_ID to connect live — Demo active');
-      return;
-    }
-
-    // Open popup synchronously inside user gesture before awaiting PKCE SHA-256 digest
-    const popup = window.open(
-      'about:blank',
-      'spotify_oauth_popup',
-      'width=520,height=720,menubar=no,toolbar=no,status=no'
-    );
-    if (!popup) {
-      showNotice('Allow popups for Spotify sign-in');
-      return;
-    }
-    oauthPopupRef.current = popup;
-
-    const { url, state } = await createSpotifyAuthorizeUrl();
-    oauthStateRef.current = state;
-    popup.location.href = url;
-
-    const closePoll = window.setInterval(() => {
-      if (!oauthPopupRef.current || oauthPopupRef.current.closed) {
-        window.clearInterval(closePoll);
-        oauthPopupRef.current = null;
-      }
-    }, 450);
-  }, [showNotice, spotifyConnected, spotifyDemoMode, updateConfig]);
-
-  const handleDisconnectSpotify = useCallback(() => {
-    clearSpotifySession();
-    setSpotifyConnected(false);
-    setLiveTrack(null);
-    setPremiumRequired(false);
-    showNotice('Disconnected from Spotify');
-  }, [showNotice]);
-
-  const handleSpotifyControl = useCallback(
-    async (action: SpotifyPlaybackAction) => {
-      if (spotifyDemoMode) {
-        const count = DEMO_SPOTIFY_TRACKS.length;
-        if (action === 'next') {
-          setDemoTrackIndex((i) => (i + 1) % count);
-          setDemoPlaying(true);
-          updateConfig({ palette: 'spotify' });
-        } else if (action === 'previous') {
-          setDemoTrackIndex((i) => (i - 1 + count) % count);
-          setDemoPlaying(true);
-          updateConfig({ palette: 'spotify' });
-        } else if (action === 'play') {
-          setDemoPlaying(true);
-        } else if (action === 'pause') {
-          setDemoPlaying(false);
-        }
-        return;
-      }
-
-      const res = await controlSpotifyPlayback(action);
-      if (res.premiumRequired) {
-        setPremiumRequired(true);
-        showNotice(res.message ?? 'Spotify Free detected — display-only sync active');
-        return;
-      }
-      if (res.unauthorized) {
-        setSpotifyConnected(false);
-        showNotice(res.message ?? 'Reconnect Spotify to control playback');
-        return;
-      }
-      if (res.ok) {
-        window.setTimeout(() => {
-          void pollSpotifyOnce();
-        }, 420);
-      } else if (res.message) {
-        showNotice(res.message);
-      }
-    },
-    [pollSpotifyOnce, showNotice, spotifyDemoMode, updateConfig]
-  );
-
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'Escape') {
-        if (sourceOpen || boardOpen || comfortOpen || presetsOpen || licenseOpen) {
+        if (sourceOpen || boardOpen || comfortOpen || presetsOpen) {
           setSourceOpen(false);
           setBoardOpen(false);
           setComfortOpen(false);
           setPresetsOpen(false);
-          setLicenseOpen(false);
           return;
         }
         if (zenMode) {
@@ -797,7 +404,7 @@ export default function App() {
           return;
         }
       }
-      if (sourceOpen || boardOpen || presetsOpen || licenseOpen) return;
+      if (sourceOpen || boardOpen || presetsOpen) return;
       if (e.code === 'Space') {
         e.preventDefault();
         updateConfig({ paused: !config.paused });
@@ -810,7 +417,7 @@ export default function App() {
       } else if (e.key === 'b' || e.key === 'B') {
         setBoardOpen(true);
       } else if (e.key === 'm' || e.key === 'M') {
-        void handleSelectAudioSource(config.audioSource === 'off' ? 'mic' : 'off');
+        void handleSelectAudioSource(config.audioSource === 'off' ? 'system' : 'off');
       } else if (e.key === 'r' || e.key === 'R') {
         canvasHandleRef.current?.recenterGaze();
         showNotice('Gaze recentered');
@@ -818,7 +425,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [boardOpen, comfortOpen, config.audioSource, config.paused, handleSelectAudioSource, handleTwist, licenseOpen, presetsOpen, showNotice, sourceOpen, updateConfig, zenMode]);
+  }, [boardOpen, comfortOpen, config.audioSource, config.paused, handleSelectAudioSource, handleTwist, presetsOpen, showNotice, sourceOpen, updateConfig, zenMode]);
 
   const handleBeatFrame = useCallback(
     (
@@ -834,11 +441,10 @@ export default function App() {
       const opacity = String((0.24 + beatPulse * 0.76).toFixed(3));
       const scale = `scale(${(1 + beatPulse * 0.42).toFixed(3)})`;
       const shadow = beatPulse > 0.25 ? `0 0 ${Math.round(beatPulse * 10)}px rgba(226, 184, 87, 0.9)` : 'none';
-      for (const el of [dockBeatLedRef.current, hudBeatLedRef.current]) {
-        if (!el) continue;
-        el.style.opacity = opacity;
-        el.style.transform = scale;
-        el.style.boxShadow = shadow;
+      if (dockBeatLedRef.current) {
+        dockBeatLedRef.current.style.opacity = opacity;
+        dockBeatLedRef.current.style.transform = scale;
+        dockBeatLedRef.current.style.boxShadow = shadow;
       }
 
       const macroPct = `${Math.max(4, Math.min(100, Math.round(intensityMacro * 100)))}%`;
@@ -847,32 +453,15 @@ export default function App() {
         intensityFast > 0.55
           ? `0 0 ${Math.round((intensityFast - 0.45) * 18)}px rgba(226, 184, 87, 0.75)`
           : 'none';
-      for (const el of [dockIntensityMacroRef.current, hudIntensityMacroRef.current]) {
-        if (el) el.style.width = macroPct;
-      }
-      for (const el of [dockIntensityFastRef.current, hudIntensityFastRef.current]) {
-        if (!el) continue;
-        el.style.width = fastPct;
-        el.style.boxShadow = glow;
+      if (dockIntensityMacroRef.current) dockIntensityMacroRef.current.style.width = macroPct;
+      if (dockIntensityFastRef.current) {
+        dockIntensityFastRef.current.style.width = fastPct;
+        dockIntensityFastRef.current.style.boxShadow = glow;
       }
 
-      // Direct 60fps imperative BOOM / UH / TIZZ transient meters
       const boomPct = `${Math.max(4, Math.min(100, Math.round(boom * 92)))}%`;
       const uhPct = `${Math.max(4, Math.min(100, Math.round(uh * 92)))}%`;
       const tizzPct = `${Math.max(4, Math.min(100, Math.round(tizz * 92)))}%`;
-
-      if (hudBoomBarRef.current) {
-        hudBoomBarRef.current.style.width = boomPct;
-        hudBoomBarRef.current.style.boxShadow = boom > 0.3 ? '0 0 8px rgba(245, 158, 11, 0.8)' : 'none';
-      }
-      if (hudUhBarRef.current) {
-        hudUhBarRef.current.style.width = uhPct;
-        hudUhBarRef.current.style.boxShadow = uh > 0.3 ? '0 0 8px rgba(192, 132, 252, 0.8)' : 'none';
-      }
-      if (hudTizzBarRef.current) {
-        hudTizzBarRef.current.style.width = tizzPct;
-        hudTizzBarRef.current.style.boxShadow = tizz > 0.3 ? '0 0 8px rgba(94, 234, 212, 0.85)' : 'none';
-      }
 
       if (dockBoomBarRef.current) dockBoomBarRef.current.style.height = boomPct;
       if (dockUhBarRef.current) dockUhBarRef.current.style.height = uhPct;
@@ -893,7 +482,7 @@ export default function App() {
 
   // Auto-hide UI into Zen Mode after 8 seconds of inactivity when enabled
   useEffect(() => {
-    if (!config.zenAutoHide || sourceOpen || boardOpen || onboardingOpen) return;
+    if (!config.zenAutoHide || sourceOpen || boardOpen || onboardingOpen || presetsOpen) return;
     let idleTimer = 0;
     const resetIdle = () => {
       window.clearTimeout(idleTimer);
@@ -911,7 +500,7 @@ export default function App() {
       window.removeEventListener('pointerdown', resetIdle);
       window.removeEventListener('keydown', resetIdle);
     };
-  }, [boardOpen, config.zenAutoHide, onboardingOpen, sourceOpen]);
+  }, [boardOpen, config.zenAutoHide, onboardingOpen, presetsOpen, sourceOpen]);
 
   const handleCompleteOnboarding = useCallback(() => {
     setOnboardingOpen(false);
@@ -965,8 +554,6 @@ export default function App() {
           <KaleidoscopeCanvas
             ref={canvasHandleRef}
             config={config}
-            dynamicPalette={dynamicCosinePalette}
-            extractedPalette={extractedPalette}
             scatterToken={scatterToken}
             audioListener={audioListenerRef.current}
             onScatter={handleTwist}
@@ -997,7 +584,6 @@ export default function App() {
             </div>
           )}
 
-          {/* Subtle Android XR Home Space corner window cue */}
           {isHomeSpace && (
             <div className="pointer-events-none absolute top-3 left-4 text-[11px] font-medium text-white/75 tracking-wide">
               Home Space Window · 1280 × 760 dp
@@ -1005,7 +591,6 @@ export default function App() {
           )}
         </div>
 
-        {/* Android XR spatial window grab handle beneath floating Home Space frame */}
         {isHomeSpace && (
           <div className="pointer-events-none mt-3 flex flex-col items-center gap-1.5">
             <div className="w-28 h-1.5 rounded-full bg-white/45" />
@@ -1027,7 +612,7 @@ export default function App() {
         </button>
       )}
 
-      {/* Minimal Top Bar with frosted glass legibility — hidden cleanly in Zen Mode */}
+      {/* Minimal Top Bar — hidden cleanly in Zen Mode */}
       {!zenMode && (
         <header className="fixed top-0 inset-x-0 z-30 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 bg-gradient-to-b from-black/55 via-black/20 to-transparent pointer-events-none">
           <div className="pointer-events-auto flex items-baseline gap-2.5 min-w-0">
@@ -1042,31 +627,17 @@ export default function App() {
           <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setSpotifyHudOpen((prev) => !prev)}
-              aria-label="Toggle Spotify Now Playing HUD"
-              aria-pressed={spotifyHudOpen}
-              className={`inline-flex items-center justify-center gap-1.5 h-8 sm:h-auto px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 shadow-sm ${
-                spotifyHudOpen || config.palette === 'spotify'
-                  ? 'bg-[#0b1610]/92 border-[#1ed760]/70 text-[#9ff4be]'
-                  : 'bg-[#0b0f16]/90 border-white/18 text-[#e6ebf3] hover:text-white hover:border-white/30'
-              }`}
-            >
-              <Disc3 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Spotify</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void handleSelectAudioSource(isListening ? 'off' : 'mic')}
-              aria-label={isListening ? 'Stop listening to device audio' : 'Listen to device audio'}
+              onClick={() => void handleSelectAudioSource(isListening ? 'off' : 'system')}
+              aria-label={isListening ? 'Stop listening to audio output' : 'Listen to audio output'}
               aria-pressed={isListening}
+              title="Listen directly to system / tab audio output"
               className={`inline-flex items-center justify-center gap-1.5 h-8 sm:h-auto px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 shadow-sm ${
                 isListening
                   ? 'bg-[#171209]/92 border-[#e2b857]/75 text-[#f8dd96]'
                   : 'bg-[#0b0f16]/90 border-white/18 text-[#e6ebf3] hover:text-white hover:border-white/30'
               }`}
             >
-              <Mic className="w-3.5 h-3.5" aria-hidden="true" />
+              <MonitorSpeaker className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">{isListening ? 'Listening' : 'Listen'}</span>
             </button>
 
@@ -1191,7 +762,7 @@ export default function App() {
         onClose={() => setComfortOpen(false)}
       />
 
-      {/* Skippable 20-second interactive first-run tutorial */}
+      {/* Skippable interactive first-run tutorial */}
       <OnboardingOverlay
         open={!zenMode && onboardingOpen}
         onComplete={handleCompleteOnboarding}
@@ -1201,53 +772,10 @@ export default function App() {
         }}
         onOpenBoard={() => setBoardOpen(true)}
         onOpenMusicSync={() => {
-          setSpotifyHudOpen(true);
+          setEqRingOpen(true);
+          void handleSelectAudioSource('system');
           handleCompleteOnboarding();
         }}
-      />
-
-      {/* Toggleable floating Spotify / YouTube Music Now Playing XR HUD */}
-      <SpotifyHud
-        open={!zenMode && spotifyHudOpen}
-        track={activeSpotifyTrack}
-        extractedPalette={extractedPalette}
-        paletteSyncActive={config.palette === 'spotify'}
-        connected={spotifyConnected}
-        demoMode={spotifyDemoMode}
-        premiumRequired={premiumRequired}
-        configured={spotifyConfigured}
-        redirectUri={spotifyRedirectUri}
-        liveBpm={audioMeter.bpm}
-        tempoLocked={audioMeter.tempoLocked}
-        intensityCurve={config.intensityCurve}
-        audioSource={config.audioSource}
-        musicProvider={musicProvider}
-        eqRingOpen={eqRingOpen}
-        beatLedRef={hudBeatLedRef}
-        intensityMacroBarRef={hudIntensityMacroRef}
-        intensityFastBarRef={hudIntensityFastRef}
-        boomBarRef={hudBoomBarRef}
-        uhBarRef={hudUhBarRef}
-        tizzBarRef={hudTizzBarRef}
-        onClose={() => setSpotifyHudOpen(false)}
-        onEnableSyncPalette={handleActivateSpotifySync}
-        onStartDemo={handleStartSpotifyDemo}
-        onConnectSpotify={() => void handleConnectSpotify()}
-        onDisconnectSpotify={handleDisconnectSpotify}
-        onControl={(action) => void handleSpotifyControl(action)}
-        onTapTempo={handleTapTempo}
-        onChangeIntensityCurve={(intensityCurve) => updateConfig({ intensityCurve })}
-        onSelectAudioSource={(src) => void handleSelectAudioSource(src)}
-        onChangeMusicProvider={(provider) => {
-          setMusicProvider(provider);
-          setDemoTrackIndex(0);
-          showNotice(
-            provider === 'youtube-music'
-              ? 'Switched to YouTube Music sync'
-              : 'Switched to Spotify sync'
-          );
-        }}
-        onToggleEqRing={() => setEqRingOpen((prev) => !prev)}
       />
 
       {/* Toggleable 375 Hz Live 6-Band EQ Ring & Audio/XR Telemetry Monitor */}
@@ -1262,20 +790,11 @@ export default function App() {
       {!zenMode && (
         <ControlDock
           config={config}
-          dynamicPalette={dynamicCosinePalette}
           audioMeter={audioMeter}
           collapsed={controlsCollapsed}
           xrSupport={xrSupport}
           xrActive={xrActive}
           gyroSupported={gyroSupported}
-          spotifyConnected={spotifyConnected}
-          spotifyDemoMode={spotifyDemoMode}
-          spotifyConfigured={spotifyConfigured}
-          spotifyHudOpen={spotifyHudOpen}
-          spotifyRedirectUri={spotifyRedirectUri}
-          spotifyTrackLabel={
-            activeSpotifyTrack ? `${activeSpotifyTrack.title} · ${activeSpotifyTrack.artist}` : null
-          }
           beatLedRef={dockBeatLedRef}
           intensityMacroBarRef={dockIntensityMacroRef}
           intensityFastBarRef={dockIntensityFastRef}
@@ -1297,11 +816,6 @@ export default function App() {
           onToggleGyro={() => void handleToggleGyro()}
           onToggleAudio={handleToggleAudio}
           onEnterXr={(mode) => void handleEnterXr(mode)}
-          onActivateSpotifySync={handleActivateSpotifySync}
-          onConnectSpotify={() => void handleConnectSpotify()}
-          onDisconnectSpotify={handleDisconnectSpotify}
-          onStartSpotifyDemo={handleStartSpotifyDemo}
-          onToggleSpotifyHud={() => setSpotifyHudOpen((prev) => !prev)}
           onTapTempo={handleTapTempo}
         />
       )}
@@ -1322,29 +836,15 @@ export default function App() {
         onClose={() => setBoardOpen(false)}
       />
 
-      {/* Neon Cloud Preset Studio ("My Kaleidoscopes") */}
+      {/* Unlimited Preset Studio ("My Kaleidoscopes") */}
       <PresetStudioModal
         open={presetsOpen}
         onClose={() => setPresetsOpen(false)}
         presets={savedPresets}
-        entitled={entitlement.entitled}
         onSaveCurrent={handleSavePreset}
         onLoadPreset={handleLoadPreset}
         onDeletePreset={handleDeletePreset}
         onImportShareCode={handleImportShareCode}
-        onOpenLicense={() => {
-          setPresetsOpen(false);
-          setLicenseOpen(true);
-        }}
-      />
-
-      {/* Commercial $20 Pro Licensing & Demo Preview Modal */}
-      <LicenseModal
-        open={licenseOpen}
-        onClose={() => setLicenseOpen(false)}
-        entitlement={entitlement}
-        onActivateKey={handleActivateLicense}
-        onResetToDemo={handleResetToDemo}
       />
     </main>
   );

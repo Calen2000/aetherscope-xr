@@ -67,14 +67,6 @@ uniform float uKickHit;    // instant kick transient trigger
 uniform float uSnareHit;   // instant snare/clap trigger
 uniform float uHatFlicker; // ultra-fast 35ms hi-hat shimmer trigger
 
-// Direct 5-slot Spotify / YouTube Music album stained-glass colors
-uniform float uSpotifyMix;
-uniform vec3 uSpotCol1;
-uniform vec3 uSpotCol2;
-uniform vec3 uSpotCol3;
-uniform vec3 uSpotLead;
-uniform vec3 uSpotBacklight;
-
 const float PI = 3.14159265359;
 const float TAU = 6.28318530718;
 
@@ -153,22 +145,7 @@ float evalBacklitCaustic(vec2 p, float t) {
 // Rich jewel-toned stained-glass color evaluation (deep saturated chroma, zero milky washout)
 vec3 evalPalette(float t) {
   vec3 cosCol = clamp(uPalBase + uPalAmp * cos(TAU * (uPalFreq * t + uPalPhase)), 0.0, 1.0);
-  vec3 jewel = pow(cosCol, vec3(1.65)) * 1.12;
-
-  if (uSpotifyMix > 0.005) {
-    float w = fract(t);
-    vec3 sCol;
-    if (w < 0.34) {
-      sCol = mix(uSpotCol1, uSpotCol2, smoothstep(0.0, 0.34, w));
-    } else if (w < 0.68) {
-      sCol = mix(uSpotCol2, uSpotCol3, smoothstep(0.34, 0.68, w));
-    } else {
-      sCol = mix(uSpotCol3, uSpotCol1, smoothstep(0.68, 1.0, w));
-    }
-    sCol = pow(clamp(sCol, 0.0, 1.0), vec3(1.16)) * 1.08;
-    jewel = mix(jewel, sCol, uSpotifyMix);
-  }
-  return jewel;
+  return pow(cosCol, vec3(1.65)) * 1.12;
 }
 
 // Optical thin-film interference spectrum (dichroic glass coating)
@@ -587,7 +564,7 @@ vec3 evaluateOpticalChamberLayer(
   float diffuserGlow = mix(0.26, 1.04, translucency)
                      * (0.66 + 0.36 * (1.0 - zFrac) + kickPunch * 0.40 + subRumble * 0.24 + vocalFlow * 0.16)
                      * mix(0.86, 1.15, intensityMacro);
-  vec3 backlightTint = mix(vec3(1.0, 0.97, 0.93), mix(vec3(1.0), uSpotBacklight, 0.45), uSpotifyMix);
+  vec3 backlightTint = vec3(1.0, 0.97, 0.93);
   vec3 col = glassTint * transmitted * backlightTint * (diffuserGlow + frostedScatter) * insideGlass;
 
   // Add subtle backlit caustic shimmer inside translucent glass panes
@@ -643,11 +620,7 @@ vec3 evaluateOpticalChamberLayer(
     float leadFresnel = fresnelSchlickIor(clamp(dot(leadNorm, viewDir), 0.0, 1.0), 2.4);
 
     // Antique gunmetal lead vs warm copper-foil/brass patina
-    vec3 baseMetal = mix(
-      mix(vec3(0.032, 0.036, 0.044), vec3(0.14, 0.09, 0.05), uThemeFx.w * 0.45),
-      uSpotLead * 0.38,
-      uSpotifyMix * 0.65
-    );
+    vec3 baseMetal = mix(vec3(0.032, 0.036, 0.044), vec3(0.14, 0.09, 0.05), uThemeFx.w * 0.45);
     vec3 metalSpecCol = mix(vec3(0.56, 0.53, 0.48), vec3(0.96, 0.78, 0.44), uThemeFx.w * 0.65);
     vec3 litLead = baseMetal * (0.35 + 0.65 * leadRidge)
                  + metalSpecCol * (leadGgx + leadFresnel * 0.22) * (0.45 + snareSnap * 1.35 + hatShimmer * 0.55);

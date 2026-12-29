@@ -20,7 +20,6 @@ import {
   getSymmetryMode,
   stepAudioEnvelope,
 } from '../kaleidoscope/math';
-import { ExtractedGlassPalette } from '../kaleidoscope/albumPaletteExtractor';
 import { BeatClock } from '../kaleidoscope/beatClock';
 import { DeviceAudioListener } from '../kaleidoscope/audioInput';
 import { KALEIDOSCOPE_FRAGMENT_SHADER, KALEIDOSCOPE_VERTEX_SHADER } from '../kaleidoscope/shader';
@@ -54,8 +53,6 @@ export interface KaleidoscopeCanvasHandle {
 
 interface KaleidoscopeCanvasProps {
   config: KaleidoscopeConfig;
-  dynamicPalette?: CosinePalette | null;
-  extractedPalette?: ExtractedGlassPalette | null;
   scatterToken: number;
   audioListener: DeviceAudioListener;
   onScatter: () => void;
@@ -112,8 +109,6 @@ export const KaleidoscopeCanvas = forwardRef<KaleidoscopeCanvasHandle, Kaleidosc
   function KaleidoscopeCanvas(
     {
       config,
-      dynamicPalette = null,
-      extractedPalette = null,
       scatterToken,
       audioListener,
       onScatter,
@@ -131,8 +126,6 @@ export const KaleidoscopeCanvas = forwardRef<KaleidoscopeCanvasHandle, Kaleidosc
   ) {
     const mountRef = useRef<HTMLDivElement | null>(null);
     const configRef = useRef<KaleidoscopeConfig>(config);
-    const dynamicPaletteRef = useRef<CosinePalette | null>(dynamicPalette);
-    const extractedPaletteRef = useRef<ExtractedGlassPalette | null>(extractedPalette);
     const audioListenerRef = useRef<DeviceAudioListener>(audioListener);
     const beatClockRef = useRef<BeatClock>(new BeatClock());
     const callbacksRef = useRef({
@@ -159,8 +152,6 @@ export const KaleidoscopeCanvas = forwardRef<KaleidoscopeCanvasHandle, Kaleidosc
     const activeLayoutKeyRef = useRef('');
 
     configRef.current = config;
-    dynamicPaletteRef.current = dynamicPalette;
-    extractedPaletteRef.current = extractedPalette;
     audioListenerRef.current = audioListener;
     callbacksRef.current = {
       onScatter,
@@ -351,10 +342,7 @@ export const KaleidoscopeCanvas = forwardRef<KaleidoscopeCanvasHandle, Kaleidosc
       const height = container.clientHeight || window.innerHeight;
       renderer.setSize(width, height, false);
 
-      const resolveActivePalette = (cfg: KaleidoscopeConfig): CosinePalette =>
-        cfg.palette === 'spotify' && dynamicPaletteRef.current
-          ? dynamicPaletteRef.current
-          : getPalette(cfg.palette);
+      const resolveActivePalette = (cfg: KaleidoscopeConfig): CosinePalette => getPalette(cfg.palette);
 
       const scene = new THREE.Scene();
       const initialPalette = resolveActivePalette(configRef.current);
@@ -417,11 +405,6 @@ export const KaleidoscopeCanvas = forwardRef<KaleidoscopeCanvasHandle, Kaleidosc
 
       // 1. Infinite 360-degree spherical kaleidoscope vault
       const vaultGeo = new THREE.SphereGeometry(58, isSoftwareGl ? 32 : 48, isSoftwareGl ? 24 : 36);
-      const initialSpot1 = new THREE.Color(extractedPaletteRef.current?.primaryGlass ?? '#26b5b0');
-      const initialSpot2 = new THREE.Color(extractedPaletteRef.current?.secondaryGlass ?? '#e3bf54');
-      const initialSpot3 = new THREE.Color(extractedPaletteRef.current?.accentJewel ?? '#74d7d0');
-      const initialSpotLead = new THREE.Color(extractedPaletteRef.current?.deepShadowLead ?? '#102429');
-      const initialSpotBack = new THREE.Color(extractedPaletteRef.current?.backlightGlow ?? '#9cf0ea');
 
       const vaultUniforms = {
         uTime: { value: 0 },
@@ -486,12 +469,6 @@ export const KaleidoscopeCanvas = forwardRef<KaleidoscopeCanvasHandle, Kaleidosc
         uKickHit: { value: 0.0 },
         uSnareHit: { value: 0.0 },
         uHatFlicker: { value: 0.0 },
-        uSpotifyMix: { value: configRef.current.palette === 'spotify' && extractedPaletteRef.current ? 1.0 : 0.0 },
-        uSpotCol1: { value: new THREE.Vector3(initialSpot1.r, initialSpot1.g, initialSpot1.b) },
-        uSpotCol2: { value: new THREE.Vector3(initialSpot2.r, initialSpot2.g, initialSpot2.b) },
-        uSpotCol3: { value: new THREE.Vector3(initialSpot3.r, initialSpot3.g, initialSpot3.b) },
-        uSpotLead: { value: new THREE.Vector3(initialSpotLead.r, initialSpotLead.g, initialSpotLead.b) },
-        uSpotBacklight: { value: new THREE.Vector3(initialSpotBack.r, initialSpotBack.g, initialSpotBack.b) },
       };
 
       const vaultMat = new THREE.ShaderMaterial({
@@ -648,11 +625,6 @@ export const KaleidoscopeCanvas = forwardRef<KaleidoscopeCanvasHandle, Kaleidosc
       const targetShardEmissive = new THREE.Color(initialPalette.shardEmissive);
       const targetRimLight = new THREE.Color(initialPalette.rimLight);
       const targetBgColor = new THREE.Color(initialPalette.bgTint);
-      const tmpSpot1 = new THREE.Color();
-      const tmpSpot2 = new THREE.Color();
-      const tmpSpot3 = new THREE.Color();
-      const tmpSpotLead = new THREE.Color();
-      const tmpSpotBack = new THREE.Color();
 
       const paintShardColors = () => {
         const count = Math.min(shardPlacements.length, MAX_SHARDS);
@@ -977,8 +949,7 @@ export const KaleidoscopeCanvas = forwardRef<KaleidoscopeCanvasHandle, Kaleidosc
           rebuildShardGeometry(cfg.seed, cfg.folds);
         }
 
-        // Smooth 2.5s exponential crossfade for Spotify album tracks (~97.3% settled at 2.5s)
-        const dampRate = cfg.palette === 'spotify' ? 1.45 : 4.2;
+        const dampRate = 4.2;
         const colorStepAlpha = 1 - Math.exp(-dampRate * clampedDt);
 
         targetShardColorA.setHex(pal.shardColorA);
@@ -1007,43 +978,6 @@ export const KaleidoscopeCanvas = forwardRef<KaleidoscopeCanvasHandle, Kaleidosc
           rimLight.color.copy(curRimLight);
           dustMat.color.copy(curRimLight);
           paintShardColors();
-        }
-
-        // Smoothly damp exact 5-slot Spotify album stained-glass colors directly into the optical shader
-        const extPal = extractedPaletteRef.current;
-        const targetSpotifyMix = cfg.palette === 'spotify' && extPal ? 1.0 : 0.0;
-        vaultUniforms.uSpotifyMix.value = THREE.MathUtils.damp(
-          vaultUniforms.uSpotifyMix.value,
-          targetSpotifyMix,
-          dampRate,
-          clampedDt
-        );
-        if (extPal) {
-          tmpSpot1.set(extPal.primaryGlass);
-          tmpSpot2.set(extPal.secondaryGlass);
-          tmpSpot3.set(extPal.accentJewel);
-          tmpSpotLead.set(extPal.deepShadowLead);
-          tmpSpotBack.set(extPal.backlightGlow);
-
-          vaultUniforms.uSpotCol1.value.x = THREE.MathUtils.damp(vaultUniforms.uSpotCol1.value.x, tmpSpot1.r, dampRate, clampedDt);
-          vaultUniforms.uSpotCol1.value.y = THREE.MathUtils.damp(vaultUniforms.uSpotCol1.value.y, tmpSpot1.g, dampRate, clampedDt);
-          vaultUniforms.uSpotCol1.value.z = THREE.MathUtils.damp(vaultUniforms.uSpotCol1.value.z, tmpSpot1.b, dampRate, clampedDt);
-
-          vaultUniforms.uSpotCol2.value.x = THREE.MathUtils.damp(vaultUniforms.uSpotCol2.value.x, tmpSpot2.r, dampRate, clampedDt);
-          vaultUniforms.uSpotCol2.value.y = THREE.MathUtils.damp(vaultUniforms.uSpotCol2.value.y, tmpSpot2.g, dampRate, clampedDt);
-          vaultUniforms.uSpotCol2.value.z = THREE.MathUtils.damp(vaultUniforms.uSpotCol2.value.z, tmpSpot2.b, dampRate, clampedDt);
-
-          vaultUniforms.uSpotCol3.value.x = THREE.MathUtils.damp(vaultUniforms.uSpotCol3.value.x, tmpSpot3.r, dampRate, clampedDt);
-          vaultUniforms.uSpotCol3.value.y = THREE.MathUtils.damp(vaultUniforms.uSpotCol3.value.y, tmpSpot3.g, dampRate, clampedDt);
-          vaultUniforms.uSpotCol3.value.z = THREE.MathUtils.damp(vaultUniforms.uSpotCol3.value.z, tmpSpot3.b, dampRate, clampedDt);
-
-          vaultUniforms.uSpotLead.value.x = THREE.MathUtils.damp(vaultUniforms.uSpotLead.value.x, tmpSpotLead.r, dampRate, clampedDt);
-          vaultUniforms.uSpotLead.value.y = THREE.MathUtils.damp(vaultUniforms.uSpotLead.value.y, tmpSpotLead.g, dampRate, clampedDt);
-          vaultUniforms.uSpotLead.value.z = THREE.MathUtils.damp(vaultUniforms.uSpotLead.value.z, tmpSpotLead.b, dampRate, clampedDt);
-
-          vaultUniforms.uSpotBacklight.value.x = THREE.MathUtils.damp(vaultUniforms.uSpotBacklight.value.x, tmpSpotBack.r, dampRate, clampedDt);
-          vaultUniforms.uSpotBacklight.value.y = THREE.MathUtils.damp(vaultUniforms.uSpotBacklight.value.y, tmpSpotBack.g, dampRate, clampedDt);
-          vaultUniforms.uSpotBacklight.value.z = THREE.MathUtils.damp(vaultUniforms.uSpotBacklight.value.z, tmpSpotBack.b, dampRate, clampedDt);
         }
 
         shardMat.metalness = THREE.MathUtils.damp(shardMat.metalness, pal.material.shardMetalness, dampRate, clampedDt);

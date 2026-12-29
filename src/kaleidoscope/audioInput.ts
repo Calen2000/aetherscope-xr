@@ -15,7 +15,6 @@ import {
   TransientSnapshot,
   ZERO_TRANSIENT_SNAPSHOT,
 } from './transientEngine';
-import { DemoGrooveSynth } from './grooveSynth';
 import {
   EQ_SAB_BYTE_LENGTH,
   EQ_SAB_DATA_OFFSET,
@@ -44,7 +43,8 @@ export interface AudioStartResult {
 }
 
 /**
- * Captures live device audio (microphone, system/tab audio stream, or built-in Demo groove)
+ * Captures live device audio output (system/tab audio via getDisplayMedia,
+ * or microphone fallback for room/speaker listening on mobile & XR headsets)
  * and drives BOTH:
  * 1. An off-main-thread 375 Hz AudioWorkletProcessor (128-sample render quantum at 48 kHz)
  *    with strict 6-band biquad EQ isolation, sub-frame peak holding, and zero-allocation
@@ -72,7 +72,6 @@ export class DeviceAudioListener {
 
   private intensityTracker: IntensityTracker = new IntensityTracker();
   private transientTracker: MultiBandTransientTracker = new MultiBandTransientTracker();
-  private demoSynth: DemoGrooveSynth = new DemoGrooveSynth();
   private activeSource: AudioInputSource = 'off';
   private onEndedCallback: (() => void) | null = null;
 
@@ -119,14 +118,9 @@ export class DeviceAudioListener {
     }
   }
 
-  setDemoTrack(trackId?: string | null): void {
-    this.demoSynth.setTrack(trackId);
-  }
-
   async start(
     source: Exclude<AudioInputSource, 'off'>,
-    onStreamEnded?: () => void,
-    options?: { demoTrackId?: string | null }
+    onStreamEnded?: () => void
   ): Promise<AudioStartResult> {
     this.stop();
     this.onEndedCallback = onStreamEnded ?? null;
@@ -145,36 +139,6 @@ export class DeviceAudioListener {
       };
     }
 
-    // Built-in Demo Groove Synth routed directly through the 375 Hz AudioWorklet + FFT pipeline
-    if (source === 'demo') {
-      try {
-        this.ctx = new AudioCtx({ latencyHint: 'interactive' });
-        if (this.ctx.state === 'suspended') {
-          await this.ctx.resume();
-        }
-        this.initAnalysers(this.ctx);
-
-        const mixBus = this.ctx.createGain();
-        mixBus.gain.value = 1.0;
-        mixBus.connect(this.analyser!);
-        mixBus.connect(this.onsetAnalyser!);
-        mixBus.connect(this.ctx.destination);
-
-        await this.attachEqWorklet(this.ctx, mixBus);
-
-        this.demoSynth.start(this.ctx, mixBus, options?.demoTrackId);
-        this.activeSource = 'demo';
-        return { ok: true, source: 'demo' };
-      } catch {
-        this.stop();
-        return {
-          ok: false,
-          source: 'off',
-          errorMessage: 'Could not start demo audio groove',
-        };
-      }
-    }
-
     if (typeof navigator === 'undefined' || !navigator.mediaDevices) {
       return {
         ok: false,
@@ -186,28 +150,12 @@ export class DeviceAudioListener {
     try {
       let mediaStream: MediaStream;
 
-      if (source === 'mic') {
-        if (typeof navigator.mediaDevices.getUserMedia !== 'function') {
-          return {
-            ok: false,
-            source: 'off',
-            errorMessage: 'Microphone capture is not supported on this device',
-          };
-        }
-        mediaStream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: false,
-            noiseSuppression: false,
-            autoGainControl: false,
-          },
-          video: false,
-        });
-      } else {
+      if (source === 'system') {
         if (typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
           return {
             ok: false,
             source: 'off',
-            errorMessage: 'System audio capture is not supported in this browser; try Microphone',
+            errorMessage: 'System audio capture is not supported here — use Microphone fallback',
           };
         }
         mediaStream = await navigator.mediaDevices.getDisplayMedia({
@@ -224,6 +172,22 @@ export class DeviceAudioListener {
             errorMessage: 'No audio track was shared — enable "Share audio" in the prompt',
           };
         }
+      } else {
+        if (typeof navigator.mediaDevices.getUserMedia !== 'function') {
+          return {
+            ok: false,
+            source: 'off',
+            errorMessage: 'Microphone capture is not supported on this device',
+          };
+        }
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          },
+          video: false,
+        });
       }
 
       this.ctx = new AudioCtx({ latencyHint: 'interactive' });
@@ -264,7 +228,7 @@ export class DeviceAudioListener {
         message =
           source === 'mic'
             ? 'Microphone permission was denied'
-            : 'Audio sharing was cancelled';
+            : 'Audio output sharing was cancelled';
       } else if (name === 'NotFoundError') {
         message = 'No microphone was found on this device';
       } else if (name === 'NotSupportedError') {
@@ -317,7 +281,6 @@ export class DeviceAudioListener {
           const data = ev.data;
           if (data && data.length >= EQ_SLOT_COUNT) {
             for (let i = 0; i < EQ_SLOT_COUNT; i++) {
-              // Preserve sub-frame peaks if multiple port messages arrived before next XR frame
               if (i <= EQ_SLOT_RMS) {
                 if (data[i] > this.portEqBuf[i]) this.portEqBuf[i] = data[i];
               } else {
@@ -328,7 +291,6 @@ export class DeviceAudioListener {
         };
       }
 
-      // Connect through a zero-gain sink so Chromium/Safari keep the worklet active cleanly
       if (!this.silentSink) {
         this.silentSink = ctx.createGain();
         this.silentSink.gain.value = 0;
@@ -341,7 +303,6 @@ export class DeviceAudioListener {
       this.workletActive = true;
       this.transportMode = sab ? 'sab' : 'port';
     } catch {
-      // Fallback transparently to 2048-pt FFT bands when AudioWorklet cannot load
       this.workletActive = false;
       this.transportMode = 'fft';
     }
@@ -365,7 +326,6 @@ export class DeviceAudioListener {
       for (let i = 0; i < EQ_SLOT_COUNT; i++) {
         out[i] = this.sabData[i];
       }
-      // Lock-free flush request: AudioWorklet resets sub-frame peaks on its very next 128-sample block
       Atomics.store(this.sabCtrl, 1, 1);
       return true;
     }
@@ -374,7 +334,6 @@ export class DeviceAudioListener {
       for (let i = 0; i < EQ_SLOT_COUNT; i++) {
         out[i] = this.portEqBuf[i];
       }
-      // Decay local port peaks and signal worklet to flush sub-frame accumulators
       for (let i = 0; i <= EQ_SLOT_RMS; i++) {
         this.portEqBuf[i] *= 0.35;
       }
@@ -382,7 +341,6 @@ export class DeviceAudioListener {
       return true;
     }
 
-    // Fallback projection when AudioWorklet is unavailable
     const b = fallbackBands;
     const t = fallbackTransients;
     out[EQ_SLOT_SUB] = b ? Math.min(1, b.bass * 0.95) : 0;
@@ -410,7 +368,6 @@ export class DeviceAudioListener {
     this.intensityTracker.reset();
     this.transientTracker.reset();
 
-    // Dedicated ultra-fast analyser for instantaneous BOOM / UH / TIZZ transient detection
     this.onsetAnalyser = ctx.createAnalyser();
     this.onsetAnalyser.fftSize = 2048;
     this.onsetAnalyser.smoothingTimeConstant = 0.08;
@@ -494,7 +451,6 @@ export class DeviceAudioListener {
     this.sabCtrl = null;
     this.sabData = null;
     this.portEqBuf.fill(0);
-    this.demoSynth.stop();
     this.intensityTracker.reset();
     this.transientTracker.reset();
 

@@ -29,10 +29,10 @@ const STEPS = [
   {
     id: 'music',
     icon: Disc3,
-    title: 'Ultra-Low-Latency Music & Album Sync',
+    title: 'Ultra-Low-Latency Audio Output Sync',
     description:
-      'Connect Spotify or YouTube Music to melt live album artwork straight into the glass, and sync your audio so every sub rumble, kick, snare snap, and hi-hat shimmer drives the optics.',
-    actionLabel: 'Open music sync',
+      'Tap Listen to react directly to your device audio output (or microphone for speakers) using the 375 Hz 6-band EQ so every sub rumble, kick, snare snap, and hi-hat shimmer drives the glass.',
+    actionLabel: 'Listen to audio',
   },
 ] as const;
 

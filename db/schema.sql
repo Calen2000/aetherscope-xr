@@ -1,5 +1,5 @@
 -- AetherScope XR — Neon PostgreSQL Schema
--- Idempotent DDL for users, commercial licenses, cloud-synced settings, and shareable kaleidoscope presets.
+-- Idempotent DDL for users, cloud-synced settings, and shareable kaleidoscope presets.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
@@ -11,25 +11,6 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-
-CREATE TABLE IF NOT EXISTS licenses (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID REFERENCES users(id) ON DELETE SET NULL,
-  license_key TEXT UNIQUE NOT NULL,
-  tier TEXT NOT NULL DEFAULT 'pro' CHECK (tier IN ('free', 'pro')),
-  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked', 'refunded', 'expired')),
-  provider TEXT NOT NULL DEFAULT 'direct' CHECK (provider IN ('stripe', 'lemonsqueezy', 'gumroad', 'direct', 'demo')),
-  provider_receipt_id TEXT UNIQUE,
-  purchaser_email TEXT,
-  price_cents INTEGER NOT NULL DEFAULT 2000,
-  activated_at TIMESTAMPTZ,
-  expires_at TIMESTAMPTZ,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_licenses_user_id ON licenses(user_id);
-CREATE INDEX IF NOT EXISTS idx_licenses_status ON licenses(status);
 
 CREATE TABLE IF NOT EXISTS user_settings (
   user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -56,7 +37,6 @@ CREATE TABLE IF NOT EXISTS saved_presets (
   symmetry_mode TEXT NOT NULL,
   folds INTEGER NOT NULL DEFAULT 8,
   intensity_curve TEXT NOT NULL DEFAULT 'balanced',
-  custom_album_palette JSONB,
   config_json JSONB NOT NULL,
   is_public BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

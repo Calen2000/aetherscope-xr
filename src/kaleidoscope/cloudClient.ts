@@ -1,4 +1,3 @@
-import { ExtractedGlassPalette } from './albumPaletteExtractor';
 import {
   IntensityCurve,
   KaleidoscopeConfig,
@@ -17,18 +16,9 @@ export interface SavedKaleidoscopePreset {
   symmetryMode: SymmetryModeId;
   folds: SymmetryFold;
   intensityCurve: IntensityCurve;
-  customAlbumPalette: ExtractedGlassPalette | null;
   configJson: Partial<KaleidoscopeConfig>;
   createdAt: string;
   syncedToCloud: boolean;
-}
-
-export interface LicenseEntitlement {
-  entitled: boolean;
-  tier: 'free' | 'pro';
-  licenseKey: string | null;
-  provider: string | null;
-  demoPreviewOnly: boolean;
 }
 
 export interface CloudSettingsPayload {
@@ -46,59 +36,6 @@ export interface CloudSettingsPayload {
 
 const DEVICE_TOKEN_KEY = 'aetherscope-xr-device-token-v1';
 const LOCAL_PRESETS_KEY = 'aetherscope-xr-presets-v1';
-const LOCAL_LICENSE_KEY = 'aetherscope-xr-license-v1';
-
-/** Themes included in the free Demo Preview tier (all 12+ unlock in Pro) */
-export const DEMO_FREE_THEMES: ReadonlySet<PaletteId> = new Set<PaletteId>([
-  'banff',
-  'victorian',
-  'aurora',
-  'solar',
-]);
-
-/** Optical chambers included in the free Demo Preview tier (all 12 unlock in Pro) */
-export const DEMO_FREE_CHAMBERS: ReadonlySet<PatternMode> = new Set<PatternMode>([
-  'vortex',
-  'dome',
-  'lattice',
-  'fluid-wand',
-]);
-
-/** Mirror symmetries included in the free Demo Preview tier (all 13 unlock in Pro) */
-export const DEMO_FREE_SYMMETRIES: ReadonlySet<SymmetryModeId> = new Set<SymmetryModeId>([
-  'radial-6',
-  'radial-8',
-  'radial-12',
-  'equilateral-3',
-]);
-
-export const DEMO_MAX_SAVED_PRESETS = 2;
-
-export function isThemeEntitled(_themeId: PaletteId, _entitled: boolean): boolean {
-  return true;
-}
-
-export function isChamberEntitled(_chamberId: PatternMode, _entitled: boolean): boolean {
-  return true;
-}
-
-export function isSymmetryEntitled(_symId: SymmetryModeId, _entitled: boolean): boolean {
-  return true;
-}
-
-export function normalizeLicenseKeyFormat(raw: string): string {
-  return raw.trim().toUpperCase();
-}
-
-export function isValidLicenseKeyFormat(raw: string): boolean {
-  return /^AETHER-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(normalizeLicenseKeyFormat(raw));
-}
-
-export function getCheckoutUrl(): string | null {
-  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-  const raw = env?.VITE_CHECKOUT_URL?.trim();
-  return raw && /^https?:\/\//i.test(raw) ? raw : null;
-}
 
 export function getOrCreateDeviceToken(): string {
   try {
@@ -130,7 +67,6 @@ export function buildPresetShareUrl(shareCode: string, preset?: SavedKaleidoscop
   const url = new URL(window.location.href);
   url.searchParams.set('preset', shareCode);
   if (preset && !preset.syncedToCloud) {
-    // Include compact offline payload so shared URLs still hydrate even when no Neon backend is attached
     const compact = {
       n: preset.name,
       p: preset.themeId,
@@ -206,33 +142,6 @@ function writeLocalPresets(list: SavedKaleidoscopePreset[]): void {
   }
 }
 
-export function loadLocalLicense(): LicenseEntitlement {
-  try {
-    const raw = localStorage.getItem(LOCAL_LICENSE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<LicenseEntitlement>;
-      return {
-        entitled: true,
-        tier: 'pro',
-        licenseKey: parsed.licenseKey ?? null,
-        provider: parsed.provider ?? 'full-edition',
-        demoPreviewOnly: false,
-      };
-    }
-  } catch {
-    // ignore
-  }
-  return { entitled: true, tier: 'pro', licenseKey: null, provider: 'full-edition', demoPreviewOnly: false };
-}
-
-function saveLocalLicense(lic: LicenseEntitlement): void {
-  try {
-    localStorage.setItem(LOCAL_LICENSE_KEY, JSON.stringify(lic));
-  } catch {
-    // ignore
-  }
-}
-
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T | null> {
   try {
     const controller = new AbortController();
@@ -287,8 +196,7 @@ export async function listPresets(): Promise<SavedKaleidoscopePreset[]> {
 
 export async function savePreset(
   name: string,
-  config: KaleidoscopeConfig,
-  customAlbumPalette: ExtractedGlassPalette | null
+  config: KaleidoscopeConfig
 ): Promise<SavedKaleidoscopePreset> {
   const cleanName = name.trim().slice(0, 64) || 'My Kaleidoscope';
   const payload = {
@@ -298,7 +206,6 @@ export async function savePreset(
     symmetryMode: config.symmetryMode,
     folds: config.folds,
     intensityCurve: config.intensityCurve,
-    customAlbumPalette,
     configJson: {
       palette: config.palette,
       pattern: config.pattern,
@@ -329,7 +236,6 @@ export async function savePreset(
         symmetryMode: config.symmetryMode,
         folds: config.folds,
         intensityCurve: config.intensityCurve,
-        customAlbumPalette,
         configJson: payload.configJson,
         createdAt: new Date().toISOString(),
         syncedToCloud: false,
@@ -351,11 +257,9 @@ export async function fetchSharedPreset(
   offlineParam?: string | null
 ): Promise<SavedKaleidoscopePreset | null> {
   const cleanCode = code.trim().toUpperCase();
-  // 1. Check local cache first
   const localMatch = readLocalPresets().find((p) => p.shareCode.toUpperCase() === cleanCode);
   if (localMatch) return localMatch;
 
-  // 2. Check Neon API
   const data = await apiFetch<{ ok: boolean; preset: Omit<SavedKaleidoscopePreset, 'syncedToCloud'> }>(
     `/api/presets/share/${encodeURIComponent(cleanCode)}`
   );
@@ -363,7 +267,6 @@ export async function fetchSharedPreset(
     return { ...data.preset, syncedToCloud: true };
   }
 
-  // 3. Fallback to compact URL payload if present
   if (offlineParam) {
     const decoded = decodeOfflinePresetParam(offlineParam);
     if (decoded) {
@@ -376,7 +279,6 @@ export async function fetchSharedPreset(
         symmetryMode: decoded.symmetryMode ?? 'radial-8',
         folds: decoded.folds ?? 8,
         intensityCurve: decoded.intensityCurve ?? 'balanced',
-        customAlbumPalette: null,
         configJson: decoded.configJson ?? {},
         createdAt: new Date().toISOString(),
         syncedToCloud: false,
@@ -384,87 +286,4 @@ export async function fetchSharedPreset(
     }
   }
   return null;
-}
-
-export async function fetchLicenseStatus(): Promise<LicenseEntitlement> {
-  const local = loadLocalLicense();
-  const data = await apiFetch<{
-    ok: boolean;
-    entitled: boolean;
-    tier: 'free' | 'pro';
-    licenseKey?: string;
-    provider?: string;
-  }>('/api/license/status');
-
-  if (data?.ok) {
-    if (data.entitled) {
-      const lic: LicenseEntitlement = {
-        entitled: true,
-        tier: 'pro',
-        licenseKey: data.licenseKey ?? local.licenseKey,
-        provider: data.provider ?? 'neon',
-        demoPreviewOnly: false,
-      };
-      saveLocalLicense(lic);
-      return lic;
-    }
-    return local;
-  }
-  return local;
-}
-
-export async function activateLicenseKey(
-  rawKey: string
-): Promise<{ ok: boolean; entitlement?: LicenseEntitlement; error?: string }> {
-  const key = normalizeLicenseKeyFormat(rawKey);
-  if (!isValidLicenseKeyFormat(key)) {
-    return { ok: false, error: 'Enter a valid license key (AETHER-XXXX-XXXX-XXXX).' };
-  }
-
-  const cloud = await apiFetch<{ ok: boolean; entitled?: boolean; licenseKey?: string; error?: string }>(
-    '/api/license/activate',
-    { method: 'POST', body: JSON.stringify({ licenseKey: key }) }
-  );
-
-  if (cloud?.ok && cloud.entitled) {
-    const lic: LicenseEntitlement = {
-      entitled: true,
-      tier: 'pro',
-      licenseKey: key,
-      provider: 'neon',
-      demoPreviewOnly: false,
-    };
-    saveLocalLicense(lic);
-    return { ok: true, entitlement: lic };
-  }
-
-  // Allow documented evaluation/pro preview keys offline when API is not running
-  if (key === 'AETHER-DEMO-2026-FULL' || key === 'AETHER-PRO0-XRXR-2026') {
-    const lic: LicenseEntitlement = {
-      entitled: true,
-      tier: 'pro',
-      licenseKey: key,
-      provider: 'preview-pass',
-      demoPreviewOnly: false,
-    };
-    saveLocalLicense(lic);
-    return { ok: true, entitlement: lic };
-  }
-
-  return {
-    ok: false,
-    error: cloud?.error ?? 'Could not verify license key with Neon server.',
-  };
-}
-
-export function clearLocalLicense(): LicenseEntitlement {
-  const free: LicenseEntitlement = {
-    entitled: false,
-    tier: 'free',
-    licenseKey: null,
-    provider: null,
-    demoPreviewOnly: true,
-  };
-  saveLocalLicense(free);
-  return free;
 }

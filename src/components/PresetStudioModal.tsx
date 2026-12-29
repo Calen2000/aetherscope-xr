@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { BookmarkPlus, Check, Cloud, Copy, Download, Share2, Sparkles, Trash2, X } from 'lucide-react';
 import {
-  DEMO_MAX_SAVED_PRESETS,
   SavedKaleidoscopePreset,
   buildPresetShareUrl,
 } from '../kaleidoscope/cloudClient';
@@ -12,24 +11,20 @@ interface PresetStudioModalProps {
   open: boolean;
   onClose: () => void;
   presets: SavedKaleidoscopePreset[];
-  entitled: boolean;
   onSaveCurrent: (name: string) => Promise<void>;
   onLoadPreset: (preset: SavedKaleidoscopePreset) => void;
   onDeletePreset: (id: string) => Promise<void>;
   onImportShareCode: (code: string) => Promise<void>;
-  onOpenLicense: () => void;
 }
 
 export const PresetStudioModal: React.FC<PresetStudioModalProps> = ({
   open,
   onClose,
   presets,
-  entitled,
   onSaveCurrent,
   onLoadPreset,
   onDeletePreset,
   onImportShareCode,
-  onOpenLicense,
 }) => {
   const [name, setName] = useState('');
   const [importCode, setImportCode] = useState('');
@@ -39,14 +34,8 @@ export const PresetStudioModal: React.FC<PresetStudioModalProps> = ({
 
   if (!open) return null;
 
-  const atFreeLimit = false;
-
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (atFreeLimit) {
-      onOpenLicense();
-      return;
-    }
     setSaving(true);
     try {
       await onSaveCurrent(name.trim() || `Kaleidoscope #${presets.length + 1}`);
@@ -95,7 +84,7 @@ export const PresetStudioModal: React.FC<PresetStudioModalProps> = ({
             <div>
               <h2 className="text-base font-semibold tracking-tight">My Kaleidoscopes</h2>
               <p className="text-xs text-white/60">
-                Save custom Theme + Chamber + Symmetry + Album setups & share via short code
+                Save unlimited Theme + Chamber + Symmetry setups & share via short code
               </p>
             </div>
           </div>

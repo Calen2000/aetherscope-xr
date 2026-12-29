@@ -3,8 +3,6 @@ import crypto from 'node:crypto';
 import express, { Request, Response } from 'express';
 import { getNeonSql, isDatabaseConfigured } from './db.js';
 
-export type LicenseProvider = 'stripe' | 'lemonsqueezy' | 'gumroad' | 'direct' | 'demo';
-
 export interface StoredUser {
   id: string;
   email: string | null;
@@ -36,23 +34,9 @@ export interface StoredPreset {
   symmetryMode: string;
   folds: number;
   intensityCurve: string;
-  customAlbumPalette: Record<string, unknown> | null;
   configJson: Record<string, unknown>;
   isPublic: boolean;
   createdAt: string;
-}
-
-export interface StoredLicense {
-  id: string;
-  userId: string | null;
-  licenseKey: string;
-  tier: 'free' | 'pro';
-  status: 'active' | 'revoked' | 'refunded' | 'expired';
-  provider: LicenseProvider;
-  providerReceiptId: string | null;
-  purchaserEmail: string | null;
-  priceCents: number;
-  activatedAt: string | null;
 }
 
 // Graceful in-memory store when DATABASE_URL is absent in local dev
@@ -60,7 +44,6 @@ const memUsers = new Map<string, StoredUser>();
 const memSettings = new Map<string, StoredSettings>();
 const memPresets = new Map<string, StoredPreset>();
 const memPresetsByCode = new Map<string, StoredPreset>();
-const memLicenses = new Map<string, StoredLicense>();
 
 const SHARE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -71,28 +54,6 @@ export function generateShareCode(len = 6): string {
     out += SHARE_ALPHABET[bytes[i] % SHARE_ALPHABET.length];
   }
   return out;
-}
-
-export function generateLicenseKey(): string {
-  const chunk = () => generateShareCode(4);
-  return `AETHER-${chunk()}-${chunk()}-${chunk()}`;
-}
-
-export function normalizeLicenseKey(key: string): string {
-  return key.trim().toUpperCase();
-}
-
-export function verifyHmacSignature(
-  rawBody: string,
-  signatureHeader: string | undefined,
-  secret: string | undefined
-): boolean {
-  if (!secret) return true; // Allows local sandbox testing when webhook secret is not configured
-  if (!signatureHeader) return false;
-  const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
-  const provided = signatureHeader.replace(/^sha256=/i, '').trim();
-  if (provided.length !== expected.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected));
 }
 
 function getDeviceToken(req: Request): string {
@@ -171,14 +132,7 @@ async function resolveOrCreateUser(deviceToken: string, email?: string, displayN
 
 export function createApp() {
   const app = express();
-  app.use(
-    express.json({
-      limit: '1mb',
-      verify: (req, _res, buf) => {
-        (req as Request & { rawBody?: string }).rawBody = buf.toString('utf8');
-      },
-    })
-  );
+  app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/health', async (_req: Request, res: Response) => {
     const sql = getNeonSql();
@@ -199,7 +153,7 @@ export function createApp() {
     res.json({ ok: true, database: 'memory', timestamp: new Date().toISOString() });
   });
 
-  // Create or resume user session
+  // Create or resume lightweight device session
   app.post('/api/auth/session', async (req: Request, res: Response) => {
     try {
       const deviceToken = getDeviceToken(req);
@@ -321,7 +275,7 @@ export function createApp() {
       if (sql) {
         const rows = (await sql`
           SELECT id, user_id, name, share_code, theme_id, chamber_id, symmetry_mode,
-                 folds, intensity_curve, custom_album_palette, config_json, is_public, created_at
+                 folds, intensity_curve, config_json, is_public, created_at
           FROM saved_presets
           WHERE user_id = ${user.id}
           ORDER BY created_at DESC
@@ -339,7 +293,6 @@ export function createApp() {
             symmetryMode: String(r.symmetry_mode),
             folds: Number(r.folds),
             intensityCurve: String(r.intensity_curve),
-            customAlbumPalette: (r.custom_album_palette as Record<string, unknown> | null) ?? null,
             configJson: (r.config_json as Record<string, unknown>) ?? {},
             isPublic: Boolean(r.is_public),
             createdAt: String(r.created_at),
@@ -361,15 +314,11 @@ export function createApp() {
     try {
       const user = await resolveOrCreateUser(getDeviceToken(req));
       const name = String(req.body?.name ?? 'Untitled Kaleidoscope').trim().slice(0, 64) || 'Untitled Kaleidoscope';
-      const themeId = String(req.body?.themeId ?? 'cathedral').slice(0, 40);
+      const themeId = String(req.body?.themeId ?? 'banff').slice(0, 40);
       const chamberId = String(req.body?.chamberId ?? 'vortex').slice(0, 40);
       const symmetryMode = String(req.body?.symmetryMode ?? 'radial-8').slice(0, 40);
       const folds = Math.max(4, Math.min(18, Math.round(Number(req.body?.folds ?? 8))));
       const intensityCurve = String(req.body?.intensityCurve ?? 'balanced').slice(0, 20);
-      const customAlbumPalette =
-        req.body?.customAlbumPalette && typeof req.body.customAlbumPalette === 'object'
-          ? (req.body.customAlbumPalette as Record<string, unknown>)
-          : null;
       const configJson =
         req.body?.configJson && typeof req.body.configJson === 'object'
           ? (req.body.configJson as Record<string, unknown>)
@@ -381,14 +330,13 @@ export function createApp() {
         const rows = (await sql`
           INSERT INTO saved_presets (
             user_id, name, share_code, theme_id, chamber_id, symmetry_mode,
-            folds, intensity_curve, custom_album_palette, config_json, is_public
+            folds, intensity_curve, config_json, is_public
           ) VALUES (
             ${user.id}, ${name}, ${shareCode}, ${themeId}, ${chamberId}, ${symmetryMode},
-            ${folds}, ${intensityCurve}, ${customAlbumPalette ? JSON.stringify(customAlbumPalette) : null}::jsonb,
-            ${JSON.stringify(configJson)}::jsonb, TRUE
+            ${folds}, ${intensityCurve}, ${JSON.stringify(configJson)}::jsonb, TRUE
           )
           RETURNING id, user_id, name, share_code, theme_id, chamber_id, symmetry_mode,
-                    folds, intensity_curve, custom_album_palette, config_json, is_public, created_at
+                    folds, intensity_curve, config_json, is_public, created_at
         `) as Array<Record<string, unknown>>;
         const r = rows[0];
         res.status(201).json({
@@ -403,7 +351,6 @@ export function createApp() {
             symmetryMode: String(r.symmetry_mode),
             folds: Number(r.folds),
             intensityCurve: String(r.intensity_curve),
-            customAlbumPalette: (r.custom_album_palette as Record<string, unknown> | null) ?? null,
             configJson: (r.config_json as Record<string, unknown>) ?? {},
             isPublic: Boolean(r.is_public),
             createdAt: String(r.created_at),
@@ -422,7 +369,6 @@ export function createApp() {
         symmetryMode,
         folds,
         intensityCurve,
-        customAlbumPalette,
         configJson,
         isPublic: true,
         createdAt: new Date().toISOString(),
@@ -467,7 +413,7 @@ export function createApp() {
       if (sql) {
         const rows = (await sql`
           SELECT id, user_id, name, share_code, theme_id, chamber_id, symmetry_mode,
-                 folds, intensity_curve, custom_album_palette, config_json, is_public, created_at
+                 folds, intensity_curve, config_json, is_public, created_at
           FROM saved_presets
           WHERE share_code = ${code} AND is_public = TRUE
           LIMIT 1
@@ -489,7 +435,6 @@ export function createApp() {
             symmetryMode: String(r.symmetry_mode),
             folds: Number(r.folds),
             intensityCurve: String(r.intensity_curve),
-            customAlbumPalette: (r.custom_album_palette as Record<string, unknown> | null) ?? null,
             configJson: (r.config_json as Record<string, unknown>) ?? {},
             isPublic: Boolean(r.is_public),
             createdAt: String(r.created_at),
@@ -506,243 +451,6 @@ export function createApp() {
       res.json({ ok: true, preset: found });
     } catch (err) {
       res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to load shared preset' });
-    }
-  });
-
-  // Commercial Licensing & Entitlement Status
-  app.get('/api/license/status', async (req: Request, res: Response) => {
-    try {
-      const user = await resolveOrCreateUser(getDeviceToken(req));
-      const sql = getNeonSql();
-      if (sql) {
-        const rows = (await sql`
-          SELECT id, license_key, tier, status, provider, activated_at
-          FROM licenses
-          WHERE user_id = ${user.id} AND status = 'active' AND tier = 'pro'
-          ORDER BY activated_at DESC NULLS LAST
-          LIMIT 1
-        `) as Array<Record<string, unknown>>;
-        if (rows.length > 0) {
-          res.json({
-            ok: true,
-            entitled: true,
-            tier: 'pro',
-            licenseKey: String(rows[0].license_key),
-            provider: String(rows[0].provider),
-          });
-          return;
-        }
-        res.json({ ok: true, entitled: false, tier: 'free' });
-        return;
-      }
-
-      const active = Array.from(memLicenses.values()).find(
-        (l) => l.userId === user.id && l.status === 'active' && l.tier === 'pro'
-      );
-      if (active) {
-        res.json({
-          ok: true,
-          entitled: true,
-          tier: 'pro',
-          licenseKey: active.licenseKey,
-          provider: active.provider,
-        });
-        return;
-      }
-      res.json({ ok: true, entitled: false, tier: 'free' });
-    } catch (err) {
-      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'License check failed' });
-    }
-  });
-
-  app.post('/api/license/activate', async (req: Request, res: Response) => {
-    try {
-      const user = await resolveOrCreateUser(getDeviceToken(req));
-      const key = normalizeLicenseKey(String(req.body?.licenseKey ?? ''));
-      if (!/^AETHER-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(key)) {
-        res.status(400).json({
-          ok: false,
-          error: 'Invalid license format. Expected AETHER-XXXX-XXXX-XXXX.',
-        });
-        return;
-      }
-
-      const isEvalKey = key === 'AETHER-DEMO-2026-FULL' || key === 'AETHER-PRO0-XRXR-2026';
-      const sql = getNeonSql();
-
-      if (sql) {
-        const rows = (await sql`
-          SELECT id, user_id, license_key, tier, status, provider
-          FROM licenses
-          WHERE license_key = ${key}
-          LIMIT 1
-        `) as Array<Record<string, unknown>>;
-
-        if (rows.length === 0) {
-          if (!isEvalKey) {
-            res.status(404).json({ ok: false, error: 'License key not found.' });
-            return;
-          }
-          await sql`
-            INSERT INTO licenses (user_id, license_key, tier, status, provider, activated_at)
-            VALUES (${user.id}, ${key}, 'pro', 'active', 'demo', NOW())
-            ON CONFLICT (license_key) DO UPDATE SET user_id = ${user.id}, activated_at = NOW()
-          `;
-        } else {
-          const lic = rows[0];
-          if (lic.status !== 'active') {
-            res.status(403).json({ ok: false, error: `License is ${String(lic.status)}.` });
-            return;
-          }
-          await sql`
-            UPDATE licenses
-            SET user_id = ${user.id}, activated_at = COALESCE(activated_at, NOW()), updated_at = NOW()
-            WHERE id = ${String(lic.id)}
-          `;
-        }
-
-        res.json({ ok: true, entitled: true, tier: 'pro', licenseKey: key });
-        return;
-      }
-
-      const existing = memLicenses.get(key);
-      if (!existing && !isEvalKey) {
-        res.status(404).json({ ok: false, error: 'License key not found.' });
-        return;
-      }
-      const lic: StoredLicense = existing ?? {
-        id: crypto.randomUUID(),
-        userId: user.id,
-        licenseKey: key,
-        tier: 'pro',
-        status: 'active',
-        provider: 'demo',
-        providerReceiptId: null,
-        purchaserEmail: user.email,
-        priceCents: 2000,
-        activatedAt: new Date().toISOString(),
-      };
-      lic.userId = user.id;
-      lic.activatedAt = new Date().toISOString();
-      memLicenses.set(key, lic);
-      res.json({ ok: true, entitled: true, tier: 'pro', licenseKey: key });
-    } catch (err) {
-      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Activation failed' });
-    }
-  });
-
-  // Modular Payment Webhook (Stripe, LemonSqueezy, Gumroad)
-  app.post('/api/webhooks/payment', async (req: Request, res: Response) => {
-    try {
-      const rawBody = (req as Request & { rawBody?: string }).rawBody ?? JSON.stringify(req.body ?? {});
-      const providerHeader = String(req.header('x-payment-provider') ?? req.query.provider ?? '').toLowerCase();
-      const provider: LicenseProvider =
-        providerHeader === 'stripe' ||
-        providerHeader === 'lemonsqueezy' ||
-        providerHeader === 'gumroad'
-          ? providerHeader
-          : req.header('stripe-signature')
-            ? 'stripe'
-            : req.header('x-signature')
-              ? 'lemonsqueezy'
-              : 'gumroad';
-
-      const secret =
-        provider === 'stripe'
-          ? process.env.STRIPE_WEBHOOK_SECRET
-          : provider === 'lemonsqueezy'
-            ? process.env.LEMONSQUEEZY_WEBHOOK_SECRET
-            : process.env.GUMROAD_WEBHOOK_SECRET;
-
-      const sigHeader =
-        provider === 'stripe'
-          ? req.header('stripe-signature')
-          : provider === 'lemonsqueezy'
-            ? req.header('x-signature')
-            : req.header('x-gumroad-signature');
-
-      if (!verifyHmacSignature(rawBody, sigHeader, secret)) {
-        res.status(401).json({ ok: false, error: 'Invalid webhook signature' });
-        return;
-      }
-
-      const payload = (req.body ?? {}) as Record<string, unknown>;
-      const dataObj = (payload.data as Record<string, unknown> | undefined) ?? {};
-      const attrs = (dataObj.attributes as Record<string, unknown> | undefined) ?? {};
-      const obj = (dataObj.object as Record<string, unknown> | undefined) ?? {};
-
-      const receiptId = String(
-        obj.id ?? dataObj.id ?? payload.sale_id ?? payload.receipt_id ?? crypto.randomUUID()
-      );
-      const purchaserEmail = String(
-        (obj.customer_details as Record<string, unknown> | undefined)?.email ??
-          attrs.user_email ??
-          payload.email ??
-          ''
-      )
-        .trim()
-        .toLowerCase() || null;
-
-      const eventType = String(payload.type ?? (payload.meta as Record<string, unknown> | undefined)?.event_name ?? 'purchase');
-      const isRefund = /refund|revok|cancel/i.test(eventType);
-      const licenseKey = generateLicenseKey();
-
-      const sql = getNeonSql();
-      if (sql) {
-        if (isRefund) {
-          await sql`
-            UPDATE licenses
-            SET status = 'refunded', updated_at = NOW()
-            WHERE provider_receipt_id = ${receiptId}
-          `;
-          res.json({ ok: true, action: 'refunded', receiptId });
-          return;
-        }
-
-        const rows = (await sql`
-          INSERT INTO licenses (
-            license_key, tier, status, provider, provider_receipt_id, purchaser_email, price_cents
-          ) VALUES (
-            ${licenseKey}, 'pro', 'active', ${provider}, ${receiptId}, ${purchaserEmail}, 2000
-          )
-          ON CONFLICT (provider_receipt_id) DO UPDATE SET updated_at = NOW()
-          RETURNING license_key
-        `) as Array<{ license_key: string }>;
-
-        res.json({
-          ok: true,
-          action: 'provisioned',
-          provider,
-          receiptId,
-          licenseKey: rows[0]?.license_key ?? licenseKey,
-        });
-        return;
-      }
-
-      if (isRefund) {
-        for (const lic of memLicenses.values()) {
-          if (lic.providerReceiptId === receiptId) lic.status = 'refunded';
-        }
-        res.json({ ok: true, action: 'refunded', receiptId });
-        return;
-      }
-
-      const created: StoredLicense = {
-        id: crypto.randomUUID(),
-        userId: null,
-        licenseKey,
-        tier: 'pro',
-        status: 'active',
-        provider,
-        providerReceiptId: receiptId,
-        purchaserEmail,
-        priceCents: 2000,
-        activatedAt: null,
-      };
-      memLicenses.set(licenseKey, created);
-      res.json({ ok: true, action: 'provisioned', provider, receiptId, licenseKey });
-    } catch (err) {
-      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Webhook failed' });
     }
   });
 

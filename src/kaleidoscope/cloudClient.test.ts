@@ -1,43 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  DEMO_FREE_CHAMBERS,
-  DEMO_FREE_SYMMETRIES,
-  DEMO_FREE_THEMES,
-  createLocalShareCode,
-  decodeOfflinePresetParam,
-  isChamberEntitled,
-  isSymmetryEntitled,
-  isThemeEntitled,
-  isValidLicenseKeyFormat,
-  normalizeLicenseKeyFormat,
-} from './cloudClient';
-
-test('license key normalization and validation enforces AETHER-XXXX-XXXX-XXXX format', () => {
-  assert.equal(normalizeLicenseKeyFormat('  aether-demo-2026-full '), 'AETHER-DEMO-2026-FULL');
-  assert.equal(isValidLicenseKeyFormat('AETHER-DEMO-2026-FULL'), true);
-  assert.equal(isValidLicenseKeyFormat('aether-ab12-cd34-ef56'), true);
-  assert.equal(isValidLicenseKeyFormat('INVALID-KEY'), false);
-  assert.equal(isValidLicenseKeyFormat('AETHER-123-4567-8901'), false);
-});
-
-test('all themes, chambers, and symmetries are unlocked by default with no paywall gating', () => {
-  assert.equal(DEMO_FREE_THEMES.size, 4);
-  assert.equal(DEMO_FREE_CHAMBERS.size, 4);
-  assert.equal(DEMO_FREE_SYMMETRIES.size, 4);
-
-  assert.equal(isThemeEntitled('banff', false), true);
-  assert.equal(isThemeEntitled('cyberpunk', false), true);
-  assert.equal(isThemeEntitled('cyberpunk', true), true);
-
-  assert.equal(isChamberEntitled('vortex', false), true);
-  assert.equal(isChamberEntitled('millefiori', false), true);
-  assert.equal(isChamberEntitled('millefiori', true), true);
-
-  assert.equal(isSymmetryEntitled('radial-8', false), true);
-  assert.equal(isSymmetryEntitled('polyhedral-3d', false), true);
-  assert.equal(isSymmetryEntitled('polyhedral-3d', true), true);
-});
+import { createLocalShareCode, decodeOfflinePresetParam } from './cloudClient';
 
 test('share code generator and offline preset URL decoder round-trip cleanly', () => {
   const code = createLocalShareCode(6);

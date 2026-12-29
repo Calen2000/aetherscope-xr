@@ -43,8 +43,7 @@ export type PaletteId =
   | 'autumn'
   | 'spring'
   | 'magma'
-  | 'cyberpunk'
-  | 'spotify';
+  | 'cyberpunk';
 
 export type ShardStyleId =
   | 'beveled-prism'
@@ -60,7 +59,7 @@ export type ShardStyleId =
   | 'obsidian-ember'
   | 'fractured-mirror';
 
-export type AudioInputSource = 'off' | 'mic' | 'system' | 'demo';
+export type AudioInputSource = 'off' | 'system' | 'mic';
 
 export type IntensityCurve = 'chill' | 'balanced' | 'hyper';
 
@@ -942,17 +941,16 @@ export function clampConfig(config: KaleidoscopeConfig): KaleidoscopeConfig {
   const validPattern: PatternMode = PATTERN_OPTIONS.some((p) => p.id === config.pattern)
     ? config.pattern
     : 'vortex';
-  const validPalette: PaletteId =
-    config.palette === 'spotify' || PALETTES.some((p) => p.id === config.palette)
-      ? config.palette
-      : 'banff';
+  const validPalette: PaletteId = PALETTES.some((p) => p.id === config.palette)
+    ? config.palette
+    : 'banff';
   const validXrMode: XrViewMode = XR_MODE_OPTIONS.some((m) => m.id === config.xrMode)
     ? config.xrMode
     : 'full-space';
   const validQualityTier: QualityTier =
     config.qualityTier === 'ultra' || config.qualityTier === 'performance' ? config.qualityTier : 'high';
   const validAudioSource: AudioInputSource =
-    config.audioSource === 'mic' || config.audioSource === 'system' || config.audioSource === 'demo'
+    config.audioSource === 'system' || config.audioSource === 'mic'
       ? config.audioSource
       : 'off';
   const validIntensityCurve: IntensityCurve =
@@ -1197,7 +1195,6 @@ export function harmonicFrequencies(folds: SymmetryFold, paletteId: PaletteId): 
     spring: 185.0,
     magma: 98.0,
     cyberpunk: 155.56,
-    spotify: 146.83,
   };
   const root = roots[paletteId] ?? 146.83;
   const intervalsByFold: Record<SymmetryFold, number[]> = {
